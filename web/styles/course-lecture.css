@@ -1,0 +1,948 @@
+/**
+ * Course lecture shared styles — CSE / online interactive lectures
+ * Use with: <link rel="stylesheet" href="../../styles/course-lecture.css">
+ * Adjust --lecture-accent per course if needed.
+ */
+
+:root {
+  --color-bg: #0f1419;
+  --color-surface: #1a2332;
+  --color-surface-raised: #243044;
+  --color-border: #2d3a4f;
+  --color-text: #e8edf4;
+  --color-text-muted: #8b9bb4;
+  --color-accent: #5ec8d4;
+  --color-accent-soft: rgba(94, 200, 212, 0.15);
+  --color-success: #6bcf7f;
+  --color-warning: #e8b84a;
+  --color-error: #f08080;
+  --font-sans: "DM Sans", system-ui, -apple-system, Segoe UI, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --radius-sm: 6px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+  --focus-ring: 0 0 0 3px var(--color-accent-soft), 0 0 0 5px var(--color-accent);
+  --content-max: 52rem;
+  --lecture-accent: var(--color-accent);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 1.0625rem;
+  line-height: 1.6;
+  color: var(--color-text);
+  background: var(--color-bg);
+  background-image: radial-gradient(ellipse 120% 80% at 50% -20%, rgba(94, 200, 212, 0.08), transparent);
+  min-height: 100vh;
+}
+
+/* Typography */
+h1,
+h2,
+h3 {
+  line-height: 1.25;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+h1 {
+  font-size: clamp(1.75rem, 4vw, 2.25rem);
+  margin: 0 0 0.5rem;
+}
+
+h2 {
+  font-size: 1.35rem;
+  margin: 0 0 0.75rem;
+  color: var(--lecture-accent);
+}
+
+h3 {
+  font-size: 1.1rem;
+  margin: 0 0 0.5rem;
+  color: var(--color-text);
+}
+
+p {
+  margin: 0 0 1rem;
+  color: var(--color-text-muted);
+}
+
+p strong,
+li strong {
+  color: var(--color-text);
+}
+
+a {
+  color: var(--lecture-accent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+a:hover {
+  color: var(--color-text);
+}
+
+code,
+.formula {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  background: var(--color-surface-raised);
+  padding: 0.15em 0.45em;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+}
+
+/* Layout shell */
+.lecture-skip {
+  position: absolute;
+  left: -9999px;
+  z-index: 9999;
+  padding: 0.75rem 1rem;
+  background: var(--lecture-accent);
+  color: var(--color-bg);
+  font-weight: 600;
+}
+.lecture-skip:focus {
+  left: 1rem;
+  top: 1rem;
+}
+
+.lecture-header {
+  border-bottom: 1px solid var(--color-border);
+  padding: 1.25rem 1.5rem;
+  background: var(--color-surface);
+}
+
+.lecture-header-inner {
+  max-width: var(--content-max);
+  margin: 0 auto;
+}
+
+.lecture-breadcrumb {
+  font-size: 0.8125rem;
+  color: var(--color-text-muted);
+  margin-bottom: 0.35rem;
+}
+.lecture-breadcrumb a {
+  color: var(--color-text-muted);
+}
+.lecture-breadcrumb a:hover {
+  color: var(--lecture-accent);
+}
+
+.lecture-title-block h1 {
+  margin-bottom: 0.25rem;
+}
+.lecture-meta {
+  font-size: 0.875rem;
+  color: var(--color-text-muted);
+}
+
+.lecture-main {
+  max-width: var(--content-max);
+  margin: 0 auto;
+  padding: 2rem 1.5rem 4rem;
+}
+
+/* Synced from curriculum .../lectures.md (Builds on + teachable lines) */
+.lecture-spine {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-left: 4px solid var(--lecture-accent, var(--color-accent));
+  border-radius: var(--radius-md);
+  padding: 1.1rem 1.25rem 1.2rem;
+  margin: 0 0 1.5rem;
+}
+.lecture-spine h2 {
+  font-size: 0.8125rem;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  margin: 0 0 0.5rem;
+  color: var(--color-text-muted);
+}
+.lecture-spine-source {
+  font-size: 0.9rem;
+  margin: 0 0 0.85rem !important;
+  color: var(--color-text-muted);
+}
+.lecture-builds-on {
+  margin: 0 0 0.85rem !important;
+  font-size: 0.9375rem;
+  color: var(--color-text);
+}
+.teachable-lines-heading {
+  font-size: 0.9375rem;
+  margin: 0 0 0.45rem;
+  color: var(--color-text);
+}
+ol.teachable-lines {
+  margin: 0;
+  padding-left: 1.35rem;
+  font-size: 0.9375rem;
+  color: var(--color-text-muted);
+}
+ol.teachable-lines li {
+  margin-bottom: 0.45rem;
+  padding-left: 0.25rem;
+}
+ol.teachable-lines li:last-child {
+  margin-bottom: 0;
+}
+
+/* Progress / outline */
+.lecture-outline {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 1rem 1.25rem;
+  margin-bottom: 2rem;
+}
+.lecture-outline h2 {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--color-text-muted);
+  margin-bottom: 0.5rem;
+}
+.lecture-outline ol {
+  margin: 0;
+  padding-left: 1.25rem;
+  color: var(--color-text-muted);
+  font-size: 0.9375rem;
+}
+.lecture-outline a {
+  color: var(--color-text);
+}
+.lecture-outline a:hover {
+  color: var(--lecture-accent);
+}
+.lecture-outline ol ul {
+  margin: 0.35rem 0 0.65rem;
+  padding-left: 1.2rem;
+  list-style: disc;
+  font-size: 0.88rem;
+  color: var(--color-text-muted);
+  line-height: 1.45;
+}
+.lecture-outline ol ul li {
+  margin-bottom: 0.2rem;
+}
+.lecture-outline .outline-seg {
+  font-weight: 700;
+  color: var(--lecture-accent);
+  font-size: 0.8em;
+  letter-spacing: 0.04em;
+}
+
+/* Curriculum-aligned segment markers inside lectures */
+.lecture-segment-map {
+  margin-bottom: 1.5rem;
+}
+.segment-subhead {
+  font-size: 1rem;
+  font-weight: 650;
+  margin: 1.25rem 0 0.5rem;
+  color: var(--color-text);
+}
+.segment-subhead:first-of-type {
+  margin-top: 0.75rem;
+}
+
+/* RISC-V listings & execution traces (e.g. CSE-090 L4) */
+.asm-listing {
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  line-height: 1.52;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 1rem 1.25rem;
+  overflow-x: auto;
+  margin: 0.65rem 0 1rem;
+  color: var(--color-text);
+  white-space: pre;
+}
+.asm-listing .cmt,
+.asm-listing span.cmt {
+  color: var(--color-text-muted);
+}
+.exec-trace {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+  margin: 0.65rem 0 1rem;
+}
+.exec-trace th,
+.exec-trace td {
+  border: 1px solid var(--color-border);
+  padding: 0.4rem 0.55rem;
+  text-align: left;
+  vertical-align: top;
+}
+.exec-trace th {
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font-weight: 600;
+}
+.exec-trace td code {
+  font-size: 0.88em;
+}
+.abi-reg-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  margin: 0.65rem 0 1rem;
+}
+.abi-reg-table th,
+.abi-reg-table td {
+  border: 1px solid var(--color-border);
+  padding: 0.4rem 0.55rem;
+}
+.abi-reg-table th {
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+/* Concept sections */
+.concept-section {
+  margin-bottom: 2.75rem;
+}
+.concept-section > p:first-of-type {
+  font-size: 1.05rem;
+}
+
+/* Inline concept diagrams (lecture SVG figures) */
+figure.concept-diagram {
+  margin: 1.25rem 0 1.5rem;
+  padding: 1rem 1.15rem 1.1rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+figure.concept-diagram figcaption {
+  margin: 0.85rem 0 0;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--color-border);
+  font-size: 0.875rem;
+  color: var(--color-text-muted);
+  line-height: 1.5;
+}
+figure.concept-diagram svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  max-height: min(400px, 58vh);
+  overflow: visible; /* avoid clipping labels at viewBox edges */
+}
+figure.concept-diagram svg text {
+  font-family: var(--font-sans);
+}
+/* Keep labels above shapes: SVG uses document order for painting (last wins) */
+figure.concept-diagram .diagram-labels text {
+  text-rendering: optimizeLegibility;
+}
+
+/* Warmup sections can reuse the same figure styling */
+.lecture-warmup figure.concept-diagram {
+  margin-top: 1rem;
+}
+
+/* Interactive panels (shared chrome) */
+.interactive-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: 1.25rem 1.35rem;
+  margin-top: 1.25rem;
+  box-shadow: var(--shadow);
+}
+
+.interactive-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+  flex-wrap: wrap;
+}
+
+.interactive-card-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 650;
+  color: var(--color-text);
+}
+
+.interactive-badge {
+  font-size: 0.6875rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+  background: var(--color-accent-soft);
+  color: var(--lecture-accent);
+  border: 1px solid rgba(94, 200, 212, 0.35);
+}
+
+.interactive-hint {
+  font-size: 0.875rem;
+  color: var(--color-text-muted);
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--color-border);
+}
+
+/* Form controls */
+label {
+  display: block;
+  font-size: 0.8125rem;
+  color: var(--color-text-muted);
+  margin-bottom: 0.35rem;
+}
+
+.slider-row {
+  margin-bottom: 1rem;
+}
+.slider-row input[type="range"] {
+  width: 100%;
+  max-width: 100%;
+  accent-color: var(--lecture-accent);
+  cursor: pointer;
+}
+
+.value-pill {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  padding: 0.2rem 0.5rem;
+  background: var(--color-surface-raised);
+  border-radius: var(--radius-sm);
+  color: var(--lecture-accent);
+  margin-left: 0.35rem;
+}
+
+.btn {
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  font-weight: 600;
+  padding: 0.5rem 1rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+.btn:hover {
+  border-color: var(--lecture-accent);
+  background: var(--color-surface);
+}
+.btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.btn-primary {
+  background: var(--lecture-accent);
+  color: var(--color-bg);
+  border-color: var(--lecture-accent);
+}
+.btn-primary:hover {
+  filter: brightness(1.08);
+}
+
+.btn-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* Feedback states */
+.feedback {
+  margin-top: 0.75rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.875rem;
+  display: none;
+}
+.feedback.visible {
+  display: block;
+}
+.feedback.success {
+  background: rgba(107, 207, 127, 0.12);
+  border: 1px solid rgba(107, 207, 127, 0.4);
+  color: var(--color-success);
+}
+.feedback.info {
+  background: rgba(94, 200, 212, 0.1);
+  border: 1px solid rgba(94, 200, 212, 0.35);
+  color: var(--color-text);
+}
+
+/* Layer stack visualization */
+.layer-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.layer-btn {
+  text-align: left;
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  cursor: pointer;
+  font-family: var(--font-sans);
+  font-size: 0.9375rem;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.layer-btn:hover {
+  border-color: var(--lecture-accent);
+}
+.layer-btn[aria-expanded="true"] {
+  border-color: var(--lecture-accent);
+  box-shadow: 0 0 0 1px var(--lecture-accent);
+}
+.layer-btn strong {
+  display: block;
+  color: var(--lecture-accent);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-bottom: 0.25rem;
+}
+.layer-detail {
+  margin-top: 0.75rem;
+  padding: 1rem;
+  background: var(--color-bg);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  font-size: 0.9rem;
+  color: var(--color-text-muted);
+}
+
+/* Classification grid */
+.classify-row {
+  display: grid;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--color-border);
+}
+@media (min-width: 560px) {
+  .classify-row {
+    grid-template-columns: 1fr auto;
+    align-items: center;
+  }
+}
+.statement-text {
+  font-size: 0.9375rem;
+  color: var(--color-text);
+}
+
+/* Metric readout */
+.metric-grid {
+  display: grid;
+  gap: 1rem;
+}
+@media (min-width: 480px) {
+  .metric-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.metric-big {
+  font-family: var(--font-mono);
+  font-size: 1.5rem;
+  font-weight: 600;
+  color: var(--lecture-accent);
+}
+.metric-label {
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.formula-live {
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  padding: 1rem;
+  background: var(--color-bg);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  margin-bottom: 1rem;
+  color: var(--color-text-muted);
+  overflow-x: auto;
+}
+.formula-live .hl {
+  color: var(--lecture-accent);
+  font-weight: 600;
+}
+
+/* Roofline mini chart */
+.roofline-chart {
+  position: relative;
+  height: 220px;
+  margin-top: 0.5rem;
+  border-radius: var(--radius-md);
+  background: linear-gradient(180deg, var(--color-bg) 0%, var(--color-surface-raised) 100%);
+  border: 1px solid var(--color-border);
+  overflow: hidden;
+}
+.roofline-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.roofline-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  font-size: 0.8125rem;
+  margin-top: 0.75rem;
+  color: var(--color-text-muted);
+}
+.roofline-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.lecture-footer {
+  margin-top: 3rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--color-border);
+  font-size: 0.875rem;
+  color: var(--color-text-muted);
+}
+
+/* Accessibility helpers */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Prev / next lecture navigation */
+.lecture-pager {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  justify-content: space-between;
+  align-items: center;
+  margin: 2rem 0 1rem;
+  padding: 1rem 1.25rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  font-size: 0.9375rem;
+}
+.lecture-pager a {
+  font-weight: 600;
+}
+.lecture-pager span.muted {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+/* Data table (pipeline / trace) */
+.data-table-wrap {
+  overflow-x: auto;
+  margin-top: 0.75rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+}
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+  font-family: var(--font-mono);
+}
+.data-table th,
+.data-table td {
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--color-border);
+  text-align: center;
+}
+.data-table th {
+  background: var(--color-bg);
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+.data-table td.bubble {
+  background: rgba(240, 128, 128, 0.15);
+  color: var(--color-error);
+}
+.data-table td.forward {
+  background: rgba(94, 200, 212, 0.12);
+  color: var(--lecture-accent);
+}
+
+/* Two-column concept grid */
+.two-col {
+  display: grid;
+  gap: 1rem;
+}
+@media (min-width: 560px) {
+  .two-col {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* Pedagogy: “slow path” primer before interactives */
+.lecture-warmup {
+  margin-bottom: 2rem;
+  padding: 1.25rem 1.35rem 1.35rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border);
+  background: linear-gradient(
+    145deg,
+    rgba(94, 200, 212, 0.07) 0%,
+    var(--color-surface) 55%
+  );
+  border-left: 4px solid var(--lecture-accent);
+}
+.lecture-warmup > h2:first-of-type {
+  margin-top: 0;
+  font-size: 1.15rem;
+  color: var(--color-text);
+  letter-spacing: -0.02em;
+}
+.lecture-warmup h3 {
+  font-size: 1rem;
+  margin: 1.15rem 0 0.45rem;
+  color: var(--lecture-accent);
+}
+.lecture-warmup p,
+.lecture-warmup li {
+  color: var(--color-text-muted);
+  font-size: 0.98rem;
+  line-height: 1.65;
+}
+.lecture-warmup ul {
+  margin: 0.5rem 0 0;
+  padding-left: 1.2rem;
+}
+.lecture-warmup strong {
+  color: var(--color-text);
+}
+.lead-in {
+  font-size: 1.05rem;
+  color: var(--color-text-muted);
+  margin-bottom: 1.25rem;
+}
+.lead-in strong {
+  color: var(--color-text);
+}
+
+/* Micro-checkpoints (quick self-check blocks) */
+.checkpoint {
+  margin-top: 1.25rem;
+  padding: 1rem 1.15rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: rgba(36, 48, 68, 0.55);
+}
+.checkpoint h3 {
+  margin: 0 0 0.65rem;
+  font-size: 0.95rem;
+  color: var(--color-text);
+}
+.checkpoint p {
+  margin: 0 0 0.75rem;
+  color: var(--color-text-muted);
+  font-size: 0.95rem;
+}
+.checkpoint .btn-group {
+  margin-top: 0.5rem;
+}
+
+/* Grounding / prerequisites (paired with glossary look, distinct border) */
+.grounding-box {
+  margin-top: 1rem;
+  padding: 1rem 1.15rem;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(148, 163, 184, 0.08);
+}
+.grounding-box h3 {
+  margin: 0 0 0.65rem;
+  font-size: 0.95rem;
+  color: var(--color-text);
+}
+.grounding-box p:last-child {
+  margin-bottom: 0;
+}
+
+/* Long-form “walk through it slowly” pedagogy */
+.slow-path {
+  margin: 1.35rem 0;
+  padding: 1.05rem 1.2rem 1.15rem;
+  border-radius: var(--radius-md);
+  border-left: 4px solid rgba(125, 211, 252, 0.45);
+  background: rgba(12, 16, 22, 0.65);
+}
+.slow-path h4 {
+  margin: 0 0 0.6rem;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--color-text);
+}
+.slow-path h4:not(:first-child) {
+  margin-top: 1.1rem;
+}
+.slow-path p {
+  margin: 0 0 0.75rem;
+  color: var(--color-text-muted);
+  font-size: 0.95rem;
+  line-height: 1.55;
+}
+.slow-path p:last-child {
+  margin-bottom: 0;
+}
+.slow-path ul {
+  margin: 0.4rem 0 0.75rem;
+  padding-left: 1.25rem;
+  color: var(--color-text-muted);
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+.slow-path code {
+  font-size: 0.88em;
+}
+
+/* Glossary */
+.glossary {
+  margin-top: 1.25rem;
+  padding: 1rem 1.15rem;
+  border-radius: var(--radius-md);
+  border: 1px dashed rgba(94, 200, 212, 0.35);
+  background: rgba(15, 20, 25, 0.35);
+}
+.glossary h3 {
+  margin: 0 0 0.75rem;
+  font-size: 0.95rem;
+  color: var(--lecture-accent);
+}
+.glossary dl {
+  margin: 0;
+}
+.glossary dt {
+  font-family: var(--font-mono);
+  color: var(--color-text);
+  margin-top: 0.75rem;
+}
+.glossary dd {
+  margin: 0.25rem 0 0;
+  color: var(--color-text-muted);
+  font-size: 0.95rem;
+}
+
+/* End-of-lesson recap + misconceptions */
+.lecture-recap {
+  margin-top: 2.5rem;
+  padding: 1.25rem 1.35rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid rgba(107, 207, 127, 0.35);
+  background: rgba(107, 207, 127, 0.08);
+}
+.lecture-recap h2 {
+  margin-top: 0;
+  font-size: 1.15rem;
+  color: var(--color-success);
+}
+.lecture-recap ul {
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+  color: var(--color-text-muted);
+}
+.misconception-box {
+  margin-top: 1.5rem;
+  padding: 1rem 1.15rem;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(248, 113, 113, 0.35);
+  background: rgba(248, 113, 113, 0.08);
+}
+.misconception-box h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+  color: #fca5a5;
+}
+.misconception-box p {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.95rem;
+}
+
+/* Pipeline fill visual (Lecture 2) */
+.pipe-visual {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: stretch;
+  margin: 1rem 0;
+}
+.pipe-stage {
+  flex: 1 1 72px;
+  min-height: 56px;
+  padding: 0.5rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+  font-size: 0.75rem;
+  font-family: var(--font-mono);
+  text-align: center;
+  color: var(--color-text-muted);
+}
+.pipe-stage.active {
+  border-color: var(--lecture-accent);
+  background: rgba(94, 200, 212, 0.12);
+  color: var(--lecture-accent);
+  font-weight: 600;
+}
+.pipe-stage .tag {
+  display: block;
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 0.25rem;
+  color: var(--color-text-muted);
+}

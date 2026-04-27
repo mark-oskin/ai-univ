@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CSE-050 · Lecture 9 · HDL II</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700&family=JetBrains+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../../styles/course-lecture.css" />
+    <style>
+      :root {
+        --lecture-accent: #06b6d4;
+      }
+      pre.hdl-snippet {
+        font-family: "JetBrains Mono", monospace;
+        font-size: 0.78rem;
+        padding: 1rem;
+        border-radius: 8px;
+        background: var(--color-surface-raised);
+        border: 1px solid var(--color-border);
+        overflow-x: auto;
+      }
+    </style>
+  </head>
+  <body>
+    <a class="lecture-skip" href="#main">Skip to lesson content</a>
+    <header class="lecture-header">
+      <div class="lecture-header-inner">
+        <nav class="lecture-breadcrumb" aria-label="Breadcrumb">
+          <a href="../../../curriculum/course-catalog.md">Curriculum</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-050/syllabus.md">CSE-050</a>
+          · Lecture 9
+        </nav>
+        <div class="lecture-title-block">
+          <h1>Lecture 9 — HDL II: synthesizable style, latches, clocks, resets</h1>
+          <p class="lecture-meta">Digital Logic &amp; Design · Online · Interactive</p>
+        </div>
+      </div>
+    </header>
+    <main id="main" class="lecture-main">
+      <nav class="lecture-pager">
+        <a href="lecture-08.html">← L8</a>
+        <span class="muted">L9 / 10</span>
+        <a href="lecture-10.html">L10 →</a>
+      </nav>
+
+      <section class="lecture-spine" aria-labelledby="lecture-spine-9">
+        <h2 id="lecture-spine-9">Lecture spine</h2>
+        <p class="lecture-spine-source">
+          Mirrors the expanded outline in
+          <a href="../../../curriculum/courses/CSE-050/lectures.md"><code>CSE-050/lectures.md</code></a>
+          (<strong>Lecture 9</strong> — HDL II: synthesizable style, latches, clocks, resets).
+        </p>
+        <p class="lecture-builds-on">
+          <strong>Builds on:</strong> L8 (basic modules + TB). <em>Mini-bridge:</em> incomplete assignments create <strong>memory</strong>.
+        </p>
+        <h3 class="teachable-lines-heading">Teachable lines (12)</h3>
+        <ol class="teachable-lines">
+          <li>Define <strong>synthesizable subset</strong>: constructs that map to gates/FFs on target FPGA/ASIC flow—reject <code>#delay</code> for synthesis outcomes in student projects unless explicitly marked sim-only.</li>
+          <li>Teach <strong>blocking (`=`) vs nonblocking (`&lt;=`)</strong> semantics in <strong><code>always_ff</code></strong>: nonblocking schedules updates at NBA—matches FF parallelism; blocking misuse can imply <strong>unexpected ordering</strong>.</li>
+          <li>Demonstrate <strong>inferred latch</strong>: combinational <code>always</code> missing cases → transparent latch inference—show <strong>before/after</strong> fix via <code>default</code> / full case.</li>
+          <li>Enforce <strong>single-clock domain</strong> discipline in student designs; <strong>CDC</strong> intro: never sample async signals without synchronizers (pointer Lab policy).</li>
+          <li>Outline <strong>reset strategies</strong>: async assert / sync deassert pattern; <strong>reset synchronizer</strong> chain—why vendor templates exist.</li>
+          <li>Introduce <strong>lint / synthesis warnings</strong> as <strong>first-class graders</strong>—warnings are not “optional noise.”</li>
+          <li>Exercise: take buggy <strong>incomplete case</strong> code, <strong>waveform glitch</strong>, fix to latch-free combinational or registered outputs intentionally.</li>
+          <li>Prepare integration: small <strong>datapath + controller</strong> SV modules hookup—sets capstone labs.</li>
+          <li>Misconceptions: “If simulation passes, latch won’t exist”; “I can mix clocks if <code>always</code> blocks compile.”</li>
+          <li>Tools reality: <strong>Yosys / Vivado / Quartus</strong> student editions—consistency matters more than vendor.</li>
+          <li>Ethics: <strong>hardware Trojans</strong> / trust—<code>CSE-360</code> pointer.</li>
+          <li>Forward: Lecture 10 integration stories.</li>
+        </ol>
+      </section>
+
+      <p class="lead-in">
+        Synthesis maps a <strong>disciplined subset</strong> of Verilog/SystemVerilog to gates and FFs.
+        <strong>Incomplete assignments</strong> infer latches; <strong>clock domains</strong> demand respect—no “just try
+        it” on async signals.
+      </p>
+
+      <aside class="lecture-outline" aria-labelledby="outline-heading">
+        <h2 id="outline-heading">On this page</h2>
+        <ol>
+          <li><a href="#l9-a">Latch inference figure</a></li>
+          <li><a href="#l9-b">Spot the latch</a></li>
+          <li><a href="#l9-c">Blocking vs NBA</a></li>
+          <li><a href="#l9-d">CDC checkpoint</a></li>
+          <li><a href="#l9-recap">Recap</a></li>
+        </ol>
+      </aside>
+
+      <div class="lecture-warmup">
+        <h2 id="l9-a">Synthesis mindset</h2>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 120" role="img" aria-labelledby="l9lat-title">
+            <title id="l9lat-title">Incomplete case ⇒ latch memory</title>
+            <rect x="80" y="36" width="360" height="56" rx="12" fill="rgba(245,158,11,0.15)" stroke="#f59e0b" stroke-width="2" stroke-dasharray="6 4" />
+            <text x="260" y="70" text-anchor="middle" fill="var(--color-text)" font-size="13">Transparent latch holds previous y when case silent</text>
+          </svg>
+          <figcaption>Simulation may “work”; silicon diverges — use <code>default</code> / full cases.</figcaption>
+        </figure>
+
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 100" role="img" aria-labelledby="l9cdc-title">
+            <title id="l9cdc-title">CDC mistake</title>
+            <rect x="60" y="30" width="140" height="44" rx="10" fill="var(--color-surface-raised)" stroke="var(--color-border)" stroke-width="1.5" />
+            <text x="130" y="56" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">clk A domain</text>
+            <rect x="280" y="30" width="140" height="44" rx="10" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <text x="350" y="56" text-anchor="middle" fill="var(--color-text)" font-size="11">clk B sampler</text>
+            <path d="M 200 52 L 276 52" stroke="#f97316" stroke-width="3" marker-end="url(#l9x)" />
+            <defs>
+              <marker id="l9x" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <polygon points="0 0, 8 4, 0 8" fill="#f97316" />
+              </marker>
+            </defs>
+            <text x="238" y="82" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">async wire sampled raw — bad</text>
+          </svg>
+          <figcaption>Use synchronizers / handshakes — Lecture 5 + tools.</figcaption>
+        </figure>
+
+        <h2 id="l9-b">Spot the latch risk</h2>
+        <pre class="hdl-snippet" id="l9-code-a">always_comb begin
+  case (sel)
+    2'b00: y = a;
+    2'b01: y = b;
+    <span style="color:#f97316">// 10,11 unspecified ⇒ latch</span>
+  endcase
+end</pre>
+        <div class="interactive-card" role="region" aria-labelledby="l9-sp-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="l9-sp-title">Diagnosis</h3>
+            <span class="interactive-badge">Click</span>
+          </div>
+          <div class="btn-group">
+            <button type="button" class="btn btn-primary" id="l9-fix-latch">Risk: inferred latch</button>
+            <button type="button" class="btn" id="l9-fix-ok">Safe combinational</button>
+          </div>
+          <p class="interactive-hint" id="l9-sp-fb" aria-live="polite"></p>
+        </div>
+
+        <h2 id="l9-c">Blocking vs nonblocking</h2>
+        <p>
+          In <code>always_ff</code>, <strong>nonblocking (<code>&lt;=</code>)</strong> schedules updates to align with flip-flop
+          parallelism. Blocking (<code>=</code>) inside sequential blocks is a foot-gun—follow your course/lab policy.
+        </p>
+        <div class="checkpoint" role="region" aria-label="NBA">
+          <h3>Checkpoint</h3>
+          <p>Preferred assignment in <code>always_ff @(posedge clk)</code> for Q &lt;= D behavior?</p>
+          <div class="btn-group">
+            <button type="button" class="btn btn-primary" data-check="l9nba" data-choice="right">Nonblocking &lt;=</button>
+            <button type="button" class="btn" data-check="l9nba" data-choice="wrong">Blocking = only</button>
+          </div>
+          <p class="feedback info visible" id="fb-l9nba" style="margin-top: 0.75rem"></p>
+        </div>
+
+        <h2 id="l9-d">CDC policy</h2>
+        <div class="checkpoint" role="region" aria-label="CDC">
+          <h3>Checkpoint</h3>
+          <p>Multi-bit async bus sampled directly into a new clock domain without protocol — okay?</p>
+          <div class="btn-group">
+            <button type="button" class="btn btn-primary" data-check="l9cdc" data-choice="right">Unsafe — use gray / handshake / FIFO</button>
+            <button type="button" class="btn" data-check="l9cdc" data-choice="wrong">Fine if simulation passes</button>
+          </div>
+          <p class="feedback info visible" id="fb-l9cdc" style="margin-top: 0.75rem"></p>
+        </div>
+      </div>
+
+      <section id="l9-recap" class="lecture-recap">
+        <h2>Recap</h2>
+        <ul>
+          <li>Lint warnings are grades — read them.</li>
+          <li>Reset strategy + CDC policies are part of interface docs.</li>
+          <li>Next: zoom out to flows + next courses.</li>
+        </ul>
+        <p style="margin: 1rem 0 0; font-size: 0.9rem; color: var(--color-text-muted)">
+          Next: <a href="lecture-10.html">Lecture 10</a> — integration.
+        </p>
+      </section>
+
+      <nav class="lecture-pager">
+        <a href="lecture-08.html">← L8</a>
+        <a href="lecture-10.html">L10 →</a>
+      </nav>
+      <footer class="lecture-footer">
+        <p><a href="index.html">all lectures</a></p>
+      </footer>
+    </main>
+    <script>
+      (function () {
+        function wireCheckpoint(id, ok, bad) {
+          var fb = document.getElementById("fb-" + id);
+          if (!fb) return;
+          document.querySelectorAll('[data-check="' + id + '"]').forEach(function (b) {
+            b.addEventListener("click", function () {
+              var good = b.getAttribute("data-choice") === "right";
+              fb.className = "feedback " + (good ? "success" : "info") + " visible";
+              fb.textContent = good ? ok : bad;
+            });
+          });
+        }
+        wireCheckpoint(
+          "l9nba",
+          "Nonblocking models parallel FF updates.",
+          "Blocking can reorder in ways that mis-match silicon intent."
+        );
+        wireCheckpoint(
+          "l9cdc",
+          "Multi-bit needs synchronization discipline — X propagation undefined.",
+          "Simulation may hide metastability."
+        );
+
+        document.getElementById("l9-fix-latch").addEventListener("click", function () {
+          document.getElementById("l9-sp-fb").textContent =
+            "Correct — add default or cover all selectors / assign default y.";
+        });
+        document.getElementById("l9-fix-ok").addEventListener("click", function () {
+          document.getElementById("l9-sp-fb").textContent =
+            "Not safe — unspecified outputs retain old values in combinational case.";
+        });
+      })();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CSE-050 · Lecture 5 · Sequential primitives</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700&family=JetBrains+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../../styles/course-lecture.css" />
+    <style>
+      :root {
+        --lecture-accent: #06b6d4;
+      }
+      .sr-bit {
+        display: inline-block;
+        min-width: 1.5rem;
+        text-align: center;
+        font-family: "JetBrains Mono", monospace;
+        padding: 0.2rem 0.45rem;
+        border-radius: 4px;
+        border: 1px solid var(--color-border);
+        margin: 0 2px;
+      }
+    </style>
+  </head>
+  <body>
+    <a class="lecture-skip" href="#main">Skip to lesson content</a>
+    <header class="lecture-header">
+      <div class="lecture-header-inner">
+        <nav class="lecture-breadcrumb" aria-label="Breadcrumb">
+          <a href="../../../curriculum/course-catalog.md">Curriculum</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-050/syllabus.md">CSE-050</a>
+          · Lecture 5
+        </nav>
+        <div class="lecture-title-block">
+          <h1>Lecture 5 — Sequential primitives: latches, flip-flops, registers</h1>
+          <p class="lecture-meta">Digital Logic &amp; Design · Online · Interactive</p>
+        </div>
+      </div>
+    </header>
+    <main id="main" class="lecture-main">
+      <nav class="lecture-pager">
+        <a href="lecture-04.html">← L4</a>
+        <span class="muted">L5 / 10</span>
+        <a href="lecture-06.html">L6 →</a>
+      </nav>
+
+      <section class="lecture-spine" aria-labelledby="lecture-spine-5">
+        <h2 id="lecture-spine-5">Lecture spine</h2>
+        <p class="lecture-spine-source">
+          Mirrors the expanded outline in
+          <a href="../../../curriculum/courses/CSE-050/lectures.md"><code>CSE-050/lectures.md</code></a>
+          (<strong>Lecture 5</strong> — Sequential primitives: latches, flip-flops, registers).
+        </p>
+        <p class="lecture-builds-on">
+          <strong>Builds on:</strong> L4 (why sampling exists); L1 (meta-stability teaser). <em>Mini-bridge:</em> combinational vs <strong>state</strong>.
+        </p>
+        <h3 class="teachable-lines-heading">Teachable lines (12)</h3>
+        <ol class="teachable-lines">
+          <li>Contrast <strong>combinational</strong> (output = f(inputs now)) vs <strong>sequential</strong> (output depends on <strong>history</strong> via <strong>state</strong>).</li>
+          <li>Sketch <strong>SR latch</strong> behavior enough to see <strong>stored</strong> feedback and <strong>illegal</strong> input combinations—motivate <strong>D latch</strong> / <strong>edge-triggered D FF</strong> as engineering fixes.</li>
+          <li>Explain <strong>level-sensitive latch</strong> vs <strong>edge-triggered flip-flop</strong> sampling semantics—timing diagrams mandatory.</li>
+          <li>Quantify <strong>setup</strong> and <strong>hold</strong> constraints for D-FF: data must be stable <strong>before/after</strong> the active edge within vendor windows.</li>
+          <li>Build <strong>multi-bit register</strong> as parallel FFs sharing clock; introduce <strong>enable</strong> / <strong>clock gating</strong> preview (power/clarity trade).</li>
+          <li>Compare <strong>asynchronous reset</strong> vs <strong>synchronous reset</strong> at a system level—<strong>deassert</strong> synchronously to avoid recovery meta-stability.</li>
+          <li>Present <strong>metastability</strong> in more depth: probability model sketched; <strong>two-FF synchronizer</strong> for single-bit async; <strong>MTBF</strong> grows with slower source or faster clk (qualitative).</li>
+          <li>Walk a <strong>shift register</strong> timing diagram (parallel load optional)—ties to serialization later.</li>
+          <li>Bridge to <strong>pipelines</strong>: registers segment combinational chunks—preview <code>CSE-090</code> pipeline pictures as “digital timing idea applied to instructions.”</li>
+          <li>Exercise: given waveform, identify setup violation vs hold violation vs clean capture.</li>
+          <li>Warn: <strong>clock domain crossing</strong> without care loses determinism—forward to Lecture 9.</li>
+          <li>Misconceptions: “Latch equals FF”; “Hold checks never fail in FPGA tools if I ignore them.”</li>
+        </ol>
+      </section>
+
+      <p class="lead-in">
+        Combinational clouds compute; <strong>state elements</strong> remember. Understand transparent <strong>latches</strong>
+        vs edge-triggered <strong>flip-flops</strong>, <strong>setup/hold</strong>, <strong>reset</strong>, and why
+        <strong>synchronizers</strong> exist.
+      </p>
+
+      <aside class="lecture-outline" aria-labelledby="outline-heading">
+        <h2 id="outline-heading">On this page</h2>
+        <ol>
+          <li><a href="#l5-a">Latch vs FF</a></li>
+          <li><a href="#l5-b">Setup / hold</a></li>
+          <li><a href="#l5-c">Shift register lab</a></li>
+          <li><a href="#l5-d">Reset quiz</a></li>
+          <li><a href="#l5-recap">Recap</a></li>
+        </ol>
+      </aside>
+
+      <div class="lecture-warmup">
+        <h2 id="l5-a">Segment A — SR intuition &amp; D discipline</h2>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 110" role="img" aria-labelledby="l5sr-title">
+            <title id="l5sr-title">Cross-coupled gates sketch</title>
+            <rect x="60" y="36" width="140" height="44" rx="10" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="260" y="36" width="140" height="44" rx="10" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <path d="M 128 58 C 200 10 280 10 332 58" fill="none" stroke="var(--color-text-muted)" stroke-width="1.5" stroke-dasharray="4 3" />
+            <text x="240" y="100" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">
+              Feedback holds state — forbidden inputs on SR ⇒ discipline needed
+            </text>
+          </svg>
+          <figcaption>Simplified storage idea; engineers standardize on D latch / D FF APIs.</figcaption>
+        </figure>
+
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 100" role="img" aria-labelledby="l5dff-title">
+            <title id="l5dff-title">Edge-triggered sampling</title>
+            <rect x="100" y="34" width="320" height="44" rx="10" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <text x="260" y="62" text-anchor="middle" fill="var(--color-text)" font-size="13">D flip-flop — samples D at ↑clk</text>
+          </svg>
+          <figcaption>Level-sensitive phases vs one instant per cycle — different reasoning rules.</figcaption>
+        </figure>
+
+        <h2 id="l5-b">Segment B — Setup / hold contracts</h2>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 96" role="img" aria-labelledby="l5mtbf-title">
+            <title id="l5mtbf-title">Synchronizer latency vs MTBF</title>
+            <text x="60" y="52" fill="var(--color-text-muted)" font-size="11">async in</text>
+            <rect x="130" y="34" width="44" height="36" rx="6" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="200" y="34" width="44" height="36" rx="6" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <text x="290" y="52" fill="var(--color-text)" font-size="11">safe sample</text>
+            <text x="240" y="82" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">extra cycle ⇒ higher MTBF</text>
+          </svg>
+          <figcaption>Probability model deferred—qualitative story is enough here.</figcaption>
+        </figure>
+
+        <div class="checkpoint" role="region" aria-label="Latch vs FF">
+          <h3>Checkpoint</h3>
+          <p>Which device is transparent while enable is asserted?</p>
+          <div class="btn-group">
+            <button type="button" class="btn btn-primary" data-check="l5lt" data-choice="right">D latch (level-sensitive)</button>
+            <button type="button" class="btn" data-check="l5lt" data-choice="wrong">Positive-edge D flip-flop</button>
+          </div>
+          <p class="feedback info visible" id="fb-l5lt" style="margin-top: 0.75rem"></p>
+        </div>
+
+        <h2 id="l5-c">Interactive — 4-bit shift register</h2>
+        <p>
+          Serial in → stages → serial out (SIPO mental model). Each clock advances bits one stage.
+        </p>
+        <div class="interactive-card" role="region" aria-labelledby="l5-sr-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="l5-sr-title">Shift right (display MSB…LSB)</h3>
+            <span class="interactive-badge">Step clock</span>
+          </div>
+          <p style="margin-top: 0">
+            Bits: <span id="l5-bits"></span>
+          </p>
+          <p style="margin-top: 0.5rem">
+            Shift in next LSB:
+            <button type="button" class="btn btn-primary" id="l5-in0">0</button>
+            <button type="button" class="btn btn-primary" id="l5-in1">1</button>
+            <button type="button" class="btn" id="l5-clk">Clock ↑</button>
+          </p>
+          <p class="interactive-hint" id="l5-sr-hint" aria-live="polite"></p>
+        </div>
+
+        <h2 id="l5-d">Reset strategy quiz</h2>
+        <div class="interactive-card" role="region" aria-labelledby="l5-rst-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="l5-rst-title">Async assert / sync deassert</h3>
+            <span class="interactive-badge">Concept</span>
+          </div>
+          <p style="margin-top: 0">
+            Why might you synchronize reset <strong>release</strong> to the clock domain even if assert is asynchronous?
+          </p>
+          <div class="btn-group">
+            <button type="button" class="btn btn-primary" data-check="l5rst" data-choice="right">
+              Avoid recovery metastability / staggered FF release
+            </button>
+            <button type="button" class="btn" data-check="l5rst" data-choice="wrong">Because reset lowers power always</button>
+          </div>
+          <p class="feedback info visible" id="fb-l5rst" style="margin-top: 0.75rem"></p>
+        </div>
+
+        <div class="checkpoint" role="region" aria-label="Waveform">
+          <h3>Waveform reasoning</h3>
+          <p>Data changes 0.1 ns before clock edge inside setup window — likely violation type?</p>
+          <div class="btn-group">
+            <button type="button" class="btn btn-primary" data-check="l5wv" data-choice="right">Setup violation risk</button>
+            <button type="button" class="btn" data-check="l5wv" data-choice="wrong">Hold violation risk</button>
+          </div>
+          <p class="feedback info visible" id="fb-l5wv" style="margin-top: 0.75rem"></p>
+        </div>
+      </div>
+
+      <section id="l5-recap" class="lecture-recap">
+        <h2>Recap</h2>
+        <ul>
+          <li>Sequential ⇒ state; FFs/latches are not interchangeable in timing proofs.</li>
+          <li>Setup/hold define legal sampling windows.</li>
+          <li>Synchronizers trade latency for reliability across async boundaries.</li>
+        </ul>
+        <p style="margin: 1rem 0 0; font-size: 0.9rem; color: var(--color-text-muted)">
+          Next: <a href="lecture-06.html">Lecture 6</a> — finite state machines.
+        </p>
+      </section>
+
+      <nav class="lecture-pager">
+        <a href="lecture-04.html">← L4</a>
+        <a href="lecture-06.html">L6 →</a>
+      </nav>
+      <footer class="lecture-footer">
+        <p><a href="index.html">all lectures</a></p>
+      </footer>
+    </main>
+    <script>
+      (function () {
+        function wireCheckpoint(id, ok, bad) {
+          var fb = document.getElementById("fb-" + id);
+          if (!fb) return;
+          document.querySelectorAll('[data-check="' + id + '"]').forEach(function (b) {
+            b.addEventListener("click", function () {
+              var good = b.getAttribute("data-choice") === "right";
+              fb.className = "feedback " + (good ? "success" : "info") + " visible";
+              fb.textContent = good ? ok : bad;
+            });
+          });
+        }
+        wireCheckpoint(
+          "l5lt",
+          "Transparent during level — FF samples only on edge.",
+          "FF holds stable between edges."
+        );
+        wireCheckpoint(
+          "l5rst",
+          "Yes — recovery/removal matters; teams follow vendor templates.",
+          "Think metastability / staggered releases."
+        );
+        wireCheckpoint(
+          "l5wv",
+          "Setup requires stability before edge — late arriving data violates setup.",
+          "Hold worries about changes after the edge."
+        );
+
+        var reg = [0, 0, 0, 0];
+        var nextIn = 0;
+        function renderBits() {
+          var h = document.getElementById("l5-bits");
+          h.innerHTML = "";
+          reg.forEach(function (b) {
+            var s = document.createElement("span");
+            s.className = "sr-bit";
+            s.textContent = b;
+            h.appendChild(s);
+          });
+        }
+        document.getElementById("l5-in0").addEventListener("click", function () {
+          nextIn = 0;
+          document.getElementById("l5-sr-hint").textContent = "Next clock will shift in 0 at LSB.";
+        });
+        document.getElementById("l5-in1").addEventListener("click", function () {
+          nextIn = 1;
+          document.getElementById("l5-sr-hint").textContent = "Next clock will shift in 1 at LSB.";
+        });
+        document.getElementById("l5-clk").addEventListener("click", function () {
+          reg = [reg[1], reg[2], reg[3], nextIn];
+          renderBits();
+          document.getElementById("l5-sr-hint").textContent = "Shifted — MSB dropped off left in this cartoon.";
+        });
+        renderBits();
+      })();
+    </script>
+  </body>
+</html>

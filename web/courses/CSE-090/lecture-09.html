@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CSE-090 · Lecture 9 · I/O and interrupts (preview)</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700&family=JetBrains+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../../styles/course-lecture.css" />
+    <style>
+      :root {
+        --lecture-accent: #fbbf24;
+      }
+    </style>
+  </head>
+  <body>
+    <a class="lecture-skip" href="#main">Skip to lesson content</a>
+
+    <header class="lecture-header">
+      <div class="lecture-header-inner">
+        <nav class="lecture-breadcrumb" aria-label="Breadcrumb">
+          <a href="../../../curriculum/course-catalog.md">Curriculum</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-090/syllabus.md">CSE-090</a>
+          · Lecture 9
+        </nav>
+        <div class="lecture-title-block">
+          <h1>Lecture 9 — I/O and interrupts (preview)</h1>
+          <p class="lecture-meta">Computer Organization &amp; Assembly · Online · Interactive</p>
+        </div>
+      </div>
+    </header>
+
+    <main id="main" class="lecture-main">
+      <nav class="lecture-pager" aria-label="Lecture navigation">
+        <a href="lecture-08.html">← Lecture 8</a>
+        <span class="muted">CSE-090 · L9 / 10</span>
+        <a href="lecture-10.html">Lecture 10 →</a>
+      </nav>
+
+                                                                                          <section class="lecture-spine" aria-labelledby="lecture-spine-9">
+        <h2 id="lecture-spine-9">Lecture spine</h2>
+        <p class="lecture-spine-source">
+          Mirrors the expanded outline in
+          <a href="../../../curriculum/courses/CSE-090/lectures.md"><code>CSE-090/lectures.md</code></a>
+          (<strong>Lecture 9</strong> — I/O and interrupts (preview)).
+        </p>
+        <p class="lecture-builds-on">
+          <strong>Builds on:</strong> L8 (physical address spaces / kernel); L5–6 (exceptions as control hazards preview).
+        </p>
+        <h3 class="teachable-lines-heading">Teachable lines (8)</h3>
+        <ol class="teachable-lines">
+          <li>Compare <strong>MMIO vs port I/O</strong> and typical <strong>memory-map regions</strong>.</li>
+          <li>Enumerate <strong>status/data/control</strong> register roles and polling loops.</li>
+          <li>Outline <strong>IRQ delivery</strong>, masking, priority; note <strong>kernel transition</strong> overhead.</li>
+          <li>Explain <strong>DMA descriptor</strong> programming and <strong>completion</strong> paths (IRQ vs poll).</li>
+          <li>Flag <strong>DMA/cache coherence</strong> as an OS/hardware follow-on topic.</li>
+          <li>Reason <strong>polling vs interrupts</strong> from event rate and latency budgets.</li>
+          <li>Connect <strong>user → kernel</strong> via <strong>syscall</strong> (<strong><code>ecall</code></strong>) on RISC-V to the “exception as control hazard” mental model.</li>
+          <li>Name <strong>fence / cache maintain I/D</strong> as the class of ISA-level tools for DMA visibility (hand-wavy, OS-course follow-on).</li>
+        </ol>
+      </section>
+
+      <p class="lead-in">
+        CPUs talk to devices using <strong>memory-mapped registers</strong>, port I/O (x86 legacy), programmed
+        I/O loops, <strong>DMA</strong> engines, and <strong>interrupts</strong> that preempt normal execution.
+        Drivers also rely on <strong>privileged transitions</strong>—on RISC-V, user code invokes the kernel with
+        <strong><code>ecall</code></strong> (syscall path), which is the same “exception as control hazard” mental model
+        from Lectures 5–6 in a different costume. This lecture connects pins-and-registers intuition to OS drivers
+        (<code>CSE-210</code>) and embedded contexts (<code>CSE-200</code>).
+      </p>
+
+      <div class="grounding-box lecture-segment-map">
+        <h3>How this lecture is structured</h3>
+        <p style="margin: 0">
+          Sub-topics first appear in
+          <a href="../../../curriculum/courses/CSE-090/lectures.md"><code>lectures.md</code> → Lecture 9</a>.
+          Segments <strong>A–D</strong>: device visibility → interrupts → DMA → polling vs IRQ tradeoffs; the worked block
+          adds <strong><code>ecall</code></strong> context and a hand-wavy pointer to <strong>fences</strong> when DMA and
+          caches interact.
+        </p>
+      </div>
+
+      <div id="c-warmup" class="lecture-warmup">
+        <h2>Start here — MMIO map</h2>
+
+        <h3 id="l9-seg-a">Segment A — Device visibility</h3>
+        <h4 class="segment-subhead" id="l9-a1">A1 — MMIO vs port I/O; memory-map regions</h4>
+        <p>
+          In <strong>memory-mapped I/O</strong>, ordinary loads/stores hit controller registers decoded from physical
+          address—the same ISA instructions as DRAM traffic, different target. <strong>Port I/O</strong> (x86 legacy) uses
+          dedicated <code>in</code>/<code>out</code>-style paths. The firmware/OS establishes which ranges are valid;
+          user processes usually must syscall into drivers to touch devices.
+        </p>
+        <h4 class="segment-subhead" id="l9-a2">A2 — Device registers: status, data, control</h4>
+        <p>
+          Typical loops poll a <strong>status</strong> bit (“data ready”), then read/write <strong>data</strong>
+          registers; <strong>control</strong> registers arm interrupts, DMA descriptors, or device modes—ordering and
+          width rules matter (documented per device).
+        </p>
+
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 124" role="img" aria-labelledby="o9-mm-title">
+            <title id="o9-mm-title">Physical address space regions</title>
+            <rect x="40" y="44" width="232" height="52" rx="10" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="328" y="44" width="232" height="52" rx="10" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <g class="diagram-labels">
+              <text x="156" y="76" text-anchor="middle" fill="var(--color-text)" font-size="13">DRAM-backed</text>
+              <text x="444" y="76" text-anchor="middle" fill="var(--color-text)" font-size="13">Device MMIO</text>
+              <text x="300" y="28" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">same load/store instructions decode to different targets</text>
+              <text x="300" y="112" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">kernel maps which user processes may touch which regions</text>
+            </g>
+          </svg>
+          <figcaption>
+            Side-by-side regions avoid stacking labels on top of a dividing line through the diagram.
+          </figcaption>
+        </figure>
+
+        <div class="checkpoint" role="region" aria-label="Checkpoint MMIO">
+          <h3>Checkpoint — MMIO access</h3>
+          <p>Typical MMIO configuration reads/writes use:</p>
+          <div class="btn-group">
+            <button class="btn btn-primary" type="button" data-check="o9a" data-choice="right">Normal load/store to special physical addresses</button>
+            <button class="btn" type="button" data-check="o9a" data-choice="wrong">Only SIMD floating-point ops</button>
+            <button class="btn" type="button" data-check="o9a" data-choice="wrong">UDP packets</button>
+          </div>
+          <p class="feedback info visible" id="fb-o9a" style="margin-top: 0.75rem"></p>
+        </div>
+      </div>
+
+      <aside class="lecture-outline" aria-labelledby="outline-heading">
+        <h2 id="outline-heading">In this lecture (see <code>lectures.md</code> Lecture 9)</h2>
+        <ol>
+          <li>
+            <a href="#l9-seg-a"><span class="outline-seg">A</span> Device visibility</a>
+            <ul>
+              <li><a href="#l9-a1">A1</a> MMIO / ports · <a href="#l9-a2">A2</a> registers</li>
+            </ul>
+          </li>
+          <li>
+            <a href="#l9-seg-b"><span class="outline-seg">B</span> Interrupts</a>
+            <ul>
+              <li><a href="#l9-b1">B1</a> IRQ path · masking · kernel entry</li>
+            </ul>
+          </li>
+          <li>
+            <a href="#l9-seg-c"><span class="outline-seg">C</span> DMA</a>
+            <ul>
+              <li><a href="#l9-c1">C1</a> descriptors · completion · <a href="#l9-c2">C2</a> coherence</li>
+            </ul>
+          </li>
+          <li>
+            <a href="#l9-seg-d"><span class="outline-seg">D</span> Polling vs interrupts</a>
+            <ul>
+              <li><a href="#l9-d1">D1</a> rate tradeoff</li>
+            </ul>
+          </li>
+          <li><a href="#l9-worked">Worked MMIO poll</a> · <a href="#l9-ecall-fence"><code>ecall</code> / fences preview</a></li>
+          <li><a href="#c-myths">Misconceptions</a></li>
+          <li><a href="#c-recap">Recap</a></li>
+        </ol>
+      </aside>
+
+      <section id="c-int" class="concept-section">
+        <h2 id="l9-seg-b">2. Segment B — Interrupt delivery</h2>
+
+        <h4 class="segment-subhead" id="l9-b1">B1 — IRQ delivery, masking, priority; user ↔ kernel transition cost</h4>
+        <p>
+          Devices raise IRQ lines or MSI-X messages; the interrupt controller prioritizes and delivers to a CPU
+          core; the kernel’s handler saves expanded context, acknowledges the device, and returns via IRET-like
+          paths.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 132" role="img" aria-labelledby="o9-int-title">
+            <title id="o9-int-title">Device to handler</title>
+            <defs>
+              <marker id="o9mk" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <polygon points="0 0, 8 4, 0 8" fill="var(--lecture-accent)" />
+              </marker>
+            </defs>
+            <rect x="32" y="48" width="132" height="48" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="204" y="40" width="176" height="64" rx="10" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <rect x="420" y="48" width="168" height="48" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <line x1="166" y1="72" x2="200" y2="72" stroke="var(--lecture-accent)" stroke-width="2" marker-end="url(#o9mk)" />
+            <line x1="382" y1="72" x2="416" y2="72" stroke="var(--lecture-accent)" stroke-width="2" marker-end="url(#o9mk)" />
+            <g class="diagram-labels">
+              <text x="98" y="76" text-anchor="middle" fill="var(--color-text)" font-size="12">Device</text>
+              <text x="292" y="76" text-anchor="middle" fill="var(--color-text)" font-size="12">APIC / router</text>
+              <text x="504" y="76" text-anchor="middle" fill="var(--color-text)" font-size="12">Kernel ISR</text>
+              <text x="310" y="118" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">latency = wiring + masking + handler work</text>
+            </g>
+          </svg>
+          <figcaption>
+            Text stays inside or below boxes—no diagonal strings crossing regions.
+          </figcaption>
+        </figure>
+        <div class="checkpoint" role="region" aria-label="Checkpoint irq">
+          <h3>Checkpoint — interrupt vs trap</h3>
+          <p>A timer IRQ for scheduling is generally classified as:</p>
+          <div class="btn-group">
+            <button class="btn btn-primary" type="button" data-check="o9b" data-choice="right">Asynchronous interrupt (from CPU’s viewpoint)</button>
+            <button class="btn" type="button" data-check="o9b" data-choice="wrong">Precise synchronous fault like divide-by-zero</button>
+            <button class="btn" type="button" data-check="o9b" data-choice="wrong">Pure user-mode procedure call</button>
+          </div>
+          <p class="feedback info visible" id="fb-o9b" style="margin-top: 0.75rem"></p>
+        </div>
+      </section>
+
+      <section id="c-dma" class="concept-section">
+        <h2 id="l9-seg-c">3. Segment C — DMA</h2>
+
+        <h4 class="segment-subhead" id="l9-c1">C1 — CPU programs descriptors; completion via IRQ or status</h4>
+        <p>
+          DMA engines move blocks between DRAM and devices without per-byte CPU involvement—the CPU submits descriptor rings
+          or command queues, then devices signal completion via interrupts or pollable status registers.
+        </p>
+
+        <h4 class="segment-subhead" id="l9-c2">C2 — Cache coherence with DMA</h4>
+        <p>
+          CPU caches may hold stale lines relative to DMA-written memory unless software/hardware flushes or uses coherent
+          mappings—details belong to OS and advanced architecture courses (<code>CSE-210</code>, hardware interfaces).
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 108" role="img" aria-labelledby="o9-dma-title">
+            <title id="o9-dma-title">CPU programs DMA engine</title>
+            <rect x="48" y="40" width="140" height="48" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="220" y="36" width="120" height="56" rx="10" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <rect x="372" y="40" width="140" height="48" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <g class="diagram-labels">
+              <text x="118" y="68" text-anchor="middle" fill="var(--color-text)" font-size="12">CPU setup</text>
+              <text x="280" y="68" text-anchor="middle" fill="var(--color-text)" font-size="12">DMA</text>
+              <text x="442" y="68" text-anchor="middle" fill="var(--color-text)" font-size="12">Device</text>
+              <text x="280" y="96" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">completion via IRQ or polling status reg</text>
+            </g>
+          </svg>
+          <figcaption>
+            Programming DMA descriptors is error-prone—wrong addresses corrupt memory.
+          </figcaption>
+        </figure>
+      </section>
+
+      <section id="c-poll" class="concept-section">
+        <h2 id="l9-seg-d">4. Segment D — Polling vs interrupts</h2>
+
+        <h4 class="segment-subhead" id="l9-d1">D1 — Rate-based tradeoff</h4>
+        <p>
+          Low event rates waste CPU if you spin continuously; high rates amortize polling loops but still burn cycles.
+          Interrupts trade deterministic polling cost for asynchronous entry latency and kernel overhead—choose by expected
+          rate and latency budget.
+        </p>
+
+        <div class="interactive-card" role="region" aria-labelledby="o9-pol-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="o9-pol-title">Poll vs wake interrupt</h3>
+            <span class="interactive-badge">Slider</span>
+          </div>
+          <div class="slider-row">
+            <label for="o9-rate">Device events per second <span class="value-pill" id="o9-rate-out">1000</span></label>
+            <input type="range" id="o9-rate" min="10" max="100000" step="10" value="1000" />
+          </div>
+          <div class="slider-row">
+            <label for="o9-cost">CPU cycles per poll iteration <span class="value-pill" id="o9-cost-out">40</span></label>
+            <input type="range" id="o9-cost" min="5" max="200" step="5" value="40" />
+          </div>
+          <p class="formula-live" id="o9-pol-out" aria-live="polite"></p>
+          <p class="interactive-hint">High-rate devices may justify interrupts; low-rate idle polling wastes cycles.</p>
+        </div>
+      </section>
+
+      <section id="l9-worked" class="concept-section" aria-labelledby="l9-worked-h">
+        <h2 id="l9-worked-h">5. Worked example — MMIO poll loop (loads double as “device reads”)</h2>
+        <p>
+          Memory-mapped I/O places device registers at ordinary load/store addresses (protected by the kernel). Each
+          <code>lw</code> is still an instruction with PC semantics—but the data returned comes from a controller, not
+          DRAM, and side effects may exist on read.
+        </p>
+        <pre class="asm-listing"><span class="cmt"># s0 = MMIO base (kernel mapped); STATUS ready bit in bit 0 — illustrative</span>
+poll:
+    lw   t0, 0(s0)           <span class="cmt"># read device status word</span>
+    andi t1, t0, 1           <span class="cmt"># isolate READY bit</span>
+    beq  t1, zero, poll      <span class="cmt"># spin until ready</span>
+    lw   a0, 4(s0)           <span class="cmt"># read data register (example offset)</span></pre>
+        <table class="exec-trace">
+          <thead>
+            <tr>
+              <th scope="col">Step</th>
+              <th scope="col">What you observe</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Each <code>lw</code> from <code>0(s0)</code></td>
+              <td>Bus transaction to the device’s register alias—not necessarily a cache line from main memory.</td>
+            </tr>
+            <tr>
+              <td>Tight poll loop</td>
+              <td>High issue rate of loads; CPU time burns until READY—interrupt path avoids this spin when latency allows.</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <h3 id="l9-ecall-fence">Syscall entry (<code>ecall</code>) and DMA visibility (preview)</h3>
+        <p>
+          User programs cannot map arbitrary MMIO or program DMA descriptors; they ask the kernel via a
+          <strong>syscall ABI</strong>. On RV64 Linux-style stacks you will see <strong><code>ecall</code></strong> as the
+          trap into supervisor mode—the CPU saves PC/cause, jumps to a kernel trampoline, and later <strong><code>sret</code></strong>
+          returns to user space. That matches Lecture 6’s intuition: exceptional control flow drains or squashes pipeline
+          state around the transition (exact μarch deferred to <code>CSE-320</code>).
+        </p>
+        <pre class="asm-listing"><span class="cmt"># Conceptual — syscall number in a7 is ABI/OS dependent</span>
+li   a7, 64               <span class="cmt"># example placeholder — not portable across kernels</span>
+ecall                     <span class="cmt"># trap → kernel handler</span></pre>
+        <p style="margin-top: 0.75rem">
+          When a <strong>DMA engine</strong> writes memory that the CPU will read, caches may hold stale lines unless
+          software follows hardware/OS rules (<strong>fence</strong>-like ordering, selective invalidate/flush—often wrapped in
+          driver APIs). Treat “DMA finished” IRQ bits as necessary but not sufficient until coherency contracts from
+          <code>CSE-210</code> / vendor manuals are satisfied—same theme as L8’s translation coherence story.
+        </p>
+
+        <p style="font-size: 0.9rem; color: var(--color-text-muted)">
+          DMA pointers share cache-coherence headaches with CPU stores—operating-system courses spell out flush/invalidate
+          contracts.
+        </p>
+      </section>
+
+      <section id="c-myths" class="concept-section">
+        <h2>6. Misconceptions</h2>
+        <div class="misconception-box" style="margin-top: 0">
+          <h3>“Interrupts have zero cost.”</h3>
+          <p>Kernel entry/exit, cache pollution, and lock contention add overhead—profile kernel time.</p>
+        </div>
+        <div class="misconception-box">
+          <h3>“MMIO loads are as fast as L1 hits.”</h3>
+          <p>Device buses often run at different speeds; loads may stall longer than DRAM.</p>
+        </div>
+      </section>
+
+      <section id="c-recap" class="lecture-recap">
+        <h2>7. Recap</h2>
+        <ul>
+          <li>MMIO maps device registers into address space—same instructions, different decode.</li>
+          <li>Interrupts route asynchronous events to kernel handlers; DMA moves bulk data.</li>
+          <li>Polling vs IRQ trades CPU cycles vs latency—rate dependent.</li>
+        </ul>
+        <p style="margin: 1rem 0 0; font-size: 0.9rem; color: var(--color-text-muted)">
+          Next: <a href="lecture-10.html">Lecture 10</a> — performance case studies.
+        </p>
+      </section>
+
+      <nav class="lecture-pager" aria-label="Lecture navigation bottom">
+        <a href="lecture-08.html">← Lecture 8</a>
+        <span class="muted">Lecture 9</span>
+        <a href="lecture-10.html">Lecture 10 →</a>
+      </nav>
+
+      <footer class="lecture-footer">
+        <p>
+          <a href="../../../curriculum/courses/CSE-090/syllabus.md">CSE-090 syllabus</a>
+          ·
+          <a href="index.html">All web lectures</a>
+        </p>
+      </footer>
+    </main>
+
+    <script>
+      (function () {
+        function wireCheckpoint(id, ok, bad) {
+          var fb = document.getElementById("fb-" + id);
+          if (!fb) return;
+          document.querySelectorAll('[data-check="' + id + '"]').forEach(function (b) {
+            b.addEventListener("click", function () {
+              var good = b.getAttribute("data-choice") === "right";
+              fb.className = "feedback " + (good ? "success" : "info") + " visible";
+              fb.textContent = good ? ok : bad;
+            });
+          });
+        }
+        wireCheckpoint("o9a", "Correct — loads/stores target device registers at mapped addresses.", "MMIO uses normal memory instructions with special addresses.");
+        wireCheckpoint(
+          "o9b",
+          "Yes — IRQ does not align with a single user instruction boundary.",
+          "Timer IRQ is asynchronous from user instruction stream POV."
+        );
+
+        var rEl = document.getElementById("o9-rate");
+        var cEl = document.getElementById("o9-cost");
+        function updPol() {
+          var rate = parseFloat(rEl.value);
+          var cost = parseFloat(cEl.value);
+          document.getElementById("o9-rate-out").textContent = String(rate);
+          document.getElementById("o9-cost-out").textContent = String(cost);
+          var cps = (rate * cost) / 3e9;
+          document.getElementById("o9-pol-out").textContent =
+            "Naive poll budget ≈ " +
+            rate +
+            " × " +
+            cost +
+            " cycles/s (order 3 GHz ⇒ ~" +
+            cps.toExponential(2) +
+            " core fraction if polling continuously—model only).";
+        }
+        ["input", "change"].forEach(function (ev) {
+          rEl.addEventListener(ev, updPol);
+          cEl.addEventListener(ev, updPol);
+        });
+        updPol();
+      })();
+    </script>
+  </body>
+</html>

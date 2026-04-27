@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CSE-050 · Lecture 2 · Boolean algebra</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700&family=JetBrains+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../../styles/course-lecture.css" />
+    <style>
+      :root {
+        --lecture-accent: #06b6d4;
+      }
+      .kmap-grid {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        max-width: 12rem;
+        margin: 0.75rem 0;
+        font-family: "JetBrains Mono", monospace;
+        font-size: 0.9rem;
+      }
+      .kmap-grid button.cell {
+        border: 1px solid var(--color-border);
+        border-radius: 6px;
+        background: var(--color-surface-raised);
+        cursor: pointer;
+        min-height: 2.75rem;
+      }
+      .kmap-grid button.cell.on {
+        background: rgba(6, 182, 212, 0.35);
+        border-color: var(--lecture-accent);
+      }
+      .kmap-grid button.cell.dc {
+        background: rgba(148, 163, 184, 0.35);
+        color: var(--color-text-muted);
+      }
+    </style>
+  </head>
+  <body>
+    <a class="lecture-skip" href="#main">Skip to lesson content</a>
+    <header class="lecture-header">
+      <div class="lecture-header-inner">
+        <nav class="lecture-breadcrumb" aria-label="Breadcrumb">
+          <a href="../../../curriculum/course-catalog.md">Curriculum</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-050/syllabus.md">CSE-050</a>
+          · Lecture 2
+        </nav>
+        <div class="lecture-title-block">
+          <h1>Lecture 2 — Boolean algebra: laws, truth tables, and canonical forms</h1>
+          <p class="lecture-meta">Digital Logic &amp; Design · Online · Interactive</p>
+        </div>
+      </div>
+    </header>
+    <main id="main" class="lecture-main">
+      <nav class="lecture-pager" aria-label="Lecture navigation">
+        <a href="lecture-01.html">← Lecture 1</a>
+        <span class="muted">CSE-050 · L2 / 10</span>
+        <a href="lecture-03.html">Lecture 3 →</a>
+      </nav>
+
+      <section class="lecture-spine" aria-labelledby="lecture-spine-2">
+        <h2 id="lecture-spine-2">Lecture spine</h2>
+        <p class="lecture-spine-source">
+          Mirrors the expanded outline in
+          <a href="../../../curriculum/courses/CSE-050/lectures.md"><code>CSE-050/lectures.md</code></a>
+          (<strong>Lecture 2</strong> — Boolean algebra: laws, truth tables, and canonical forms).
+        </p>
+        <p class="lecture-builds-on">
+          <strong>Builds on:</strong> L1 (bits vs wires, noise margins motivate clean 0/1 reasoning). <em>Mini-bridge:</em> refresh reading <strong>function notation</strong> <em>f</em>(<em>A</em>,<em>B</em>).
+        </p>
+        <h3 class="teachable-lines-heading">Teachable lines (13)</h3>
+        <ol class="teachable-lines">
+          <li>Define <strong>Boolean algebra</strong> as manipulation of expressions over <strong>{0,1}</strong> with <strong>AND</strong>, <strong>OR</strong>, <strong>NOT</strong>—postulates first, gates second.</li>
+          <li>Build <strong>truth tables</strong> for 2- and 3-variable functions methodically (rows in <strong>Gray code</strong> optional for K-maps next segment).</li>
+          <li>Apply <strong>basic identities</strong> (identity, null, idempotent, complement, absorption) without memorization drills—recognize shapes.</li>
+          <li>Prove and apply <strong>De Morgan’s laws</strong>: swap AND/OR with inverted inputs—tie to <strong>NAND/NOR</strong> universality preview.</li>
+          <li>Introduce <strong>Sum of Products (SOP)</strong> and <strong>Product of Sums (POS)</strong> as <strong>canonical</strong> structured forms—compare literal counts for the same function.</li>
+          <li>Demonstrate <strong>algebraic minimization</strong> on small examples (factor, cancel, absorb).</li>
+          <li>Present <strong>Karnaugh maps</strong> (2–4 variables) as <strong>visual</strong> simplification—group 1s, honor <strong>adjacency</strong>; <strong>don’t-care</strong> entries <code>X</code> shrink logic.</li>
+          <li>Explain that <strong>two-level</strong> AND-OR / NAND-NAND structures map cleanly to many standard cell libraries—<strong>depth vs area</strong> intuition.</li>
+          <li>Warn: <strong>logical</strong> minimal form can differ from <strong>lowest switching energy</strong> or <strong>best delay</strong> once physical mapping exists—optimization has multiple objectives.</li>
+          <li>Preview <strong>hazards</strong> (Lecture 4): algebraically equivalent forms can differ in <strong>transient glitches</strong> when gates have delay.</li>
+          <li>Exercise template: given spec → truth table → SOP → K-map → minimal gates.</li>
+          <li>Connect to <strong>programming</strong>: Boolean conditions in <code>if</code> are the same algebra with different syntax.</li>
+          <li>Reinforce <strong>consistency</strong>: one function, many equivalent expressions—<strong>equivalence</strong> is proven by identical truth tables.</li>
+        </ol>
+      </section>
+
+      <p class="lead-in">
+        Boolean algebra is the language of combinational design: <strong>truth tables</strong> specify behavior completely;
+        <strong>identities</strong> and <strong>De Morgan</strong> let you reshape expressions;
+        <strong>SOP/POS</strong> and <strong>K-maps</strong> organize minimization before gates inherit delay stories from
+        Lecture 4.
+      </p>
+
+      <div class="grounding-box lecture-segment-map">
+        <h3>How this lecture is structured</h3>
+        <p style="margin: 0">
+          Segments <strong>A–E</strong> match
+          <a href="../../../curriculum/courses/CSE-050/lectures.md"><code>lectures.md</code> → Lecture 2</a>. Work through the
+          interactives in order if you are new to K-maps.
+        </p>
+      </div>
+
+      <aside class="lecture-outline" aria-labelledby="outline-heading">
+        <h2 id="outline-heading">On this page</h2>
+        <ol>
+          <li><a href="#l2-seg-a"><span class="outline-seg">A</span> Algebra &amp; truth tables</a></li>
+          <li><a href="#l2-seg-b"><span class="outline-seg">B</span> De Morgan</a></li>
+          <li><a href="#l2-seg-c"><span class="outline-seg">C</span> SOP, POS, K-maps</a></li>
+          <li><a href="#l2-worked"><span class="outline-seg">★</span> Worked example</a></li>
+          <li><a href="#l2-recap">Misconceptions &amp; recap</a></li>
+        </ol>
+      </aside>
+
+      <div class="lecture-warmup">
+        <h2 id="l2-seg-a">Segment A — Truth tables specify functions</h2>
+        <p>
+          For variables in <strong>{0,1}</strong>, a truth table lists every combination. That finite table <em>is</em> the
+          function—algebra is shorthand for the same mapping.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 200" role="img" aria-labelledby="l2tt-title">
+            <title id="l2tt-title">Truth table with minterm indices</title>
+            <rect x="40" y="36" width="440" height="132" rx="10" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <text x="260" y="28" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">3-variable template (rows 0…7)</text>
+            <text x="100" y="72" fill="var(--color-text)" font-size="13">A B C</text>
+            <text x="240" y="72" fill="var(--color-text)" font-size="13">F</text>
+            <text x="360" y="72" fill="var(--color-text-muted)" font-size="11">minterm hint</text>
+            <line x1="60" y1="84" x2="460" y2="84" stroke="var(--color-border)" />
+            <text x="120" y="112" fill="var(--color-text-muted)" font-size="12">0 0 0 …</text>
+            <text x="120" y="136" fill="var(--color-text-muted)" font-size="12">…</text>
+            <text x="120" y="160" fill="var(--color-text-muted)" font-size="12">1 1 1 …</text>
+            <g class="diagram-labels">
+              <text x="260" y="188" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">
+                Each row = one minterm (AND all literals true on that row)
+              </text>
+            </g>
+          </svg>
+          <figcaption>Complete specification first; algebra second.</figcaption>
+        </figure>
+
+        <div class="interactive-card" role="region" aria-labelledby="l2-tt-quiz-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="l2-tt-quiz-title">Truth-table checkpoint — XOR</h3>
+            <span class="interactive-badge">2 variables</span>
+          </div>
+          <p style="margin-top: 0">
+            <strong>XOR</strong>: F = 1 when exactly one input is 1. Which rows have F = 1?
+          </p>
+          <div class="btn-group" style="flex-wrap: wrap">
+            <button type="button" class="btn" data-xor="00">A=0,B=0</button>
+            <button type="button" class="btn btn-primary" data-xor="01">A=0,B=1</button>
+            <button type="button" class="btn btn-primary" data-xor="10">A=1,B=0</button>
+            <button type="button" class="btn" data-xor="11">A=1,B=1</button>
+          </div>
+          <p class="interactive-hint" id="l2-xor-fb" aria-live="polite">Select exactly the rows where F should be 1.</p>
+        </div>
+
+        <h2 id="l2-seg-b">Segment B — De Morgan transforms</h2>
+        <p>
+          ¬(A ∧ B) = (¬A) ∨ (¬B). On gate diagrams: <strong>bubble-pushing</strong> turns an AND into an OR with inverted inputs (and dual).
+          NAND/NOR are universal—you can build any logic from them alone.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 120" role="img" aria-labelledby="l2dm-title">
+            <title id="l2dm-title">De Morgan equivalence AND-NOT to OR with bubbles</title>
+            <rect x="48" y="36" width="200" height="56" rx="10" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <text x="148" y="68" text-anchor="middle" fill="var(--color-text)" font-size="13">NAND(A,B)</text>
+            <text x="280" y="72" fill="var(--color-text-muted)" font-size="18">≡</text>
+            <rect x="312" y="36" width="200" height="56" rx="10" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <text x="412" y="68" text-anchor="middle" fill="var(--color-text)" font-size="13">OR(¬A,¬B)</text>
+            <g class="diagram-labels">
+              <text x="280" y="108" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">Same truth table — different gate drawing</text>
+            </g>
+          </svg>
+          <figcaption>Equivalent forms—later, timing may differ slightly (Lecture 4).</figcaption>
+        </figure>
+
+        <div class="checkpoint" role="region" aria-label="De Morgan">
+          <h3>Checkpoint</h3>
+          <p>¬(A ∨ B) simplifies to:</p>
+          <div class="btn-group">
+            <button type="button" class="btn btn-primary" data-check="l2dm" data-choice="right">(¬A) ∧ (¬B)</button>
+            <button type="button" class="btn" data-check="l2dm" data-choice="wrong">(¬A) ∨ (¬B)</button>
+            <button type="button" class="btn" data-check="l2dm" data-choice="wrong">A ∧ B</button>
+          </div>
+          <p class="feedback info visible" id="fb-l2dm" style="margin-top: 0.75rem"></p>
+        </div>
+
+        <h2 id="l2-seg-c">Segment C — SOP, POS, K-maps</h2>
+        <p>
+          <strong>SOP</strong> = OR of AND minterms; <strong>POS</strong> = AND of OR maxterms. A <strong>K-map</strong>
+          groups adjacent 1s (powers of two) to share literals. <strong>Don’t cares</strong> (<code>X</code>) can be chosen as 0
+          or 1 to enlarge groups.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 160" role="img" aria-labelledby="l2km-title">
+            <title id="l2km-title">3-variable K-map adjacency</title>
+            <rect x="120" y="40" width="240" height="88" rx="8" fill="var(--color-surface-raised)" stroke="var(--color-border)" stroke-width="1.2" />
+            <line x1="200" y1="40" x2="200" y2="128" stroke="var(--color-border)" />
+            <line x1="280" y1="40" x2="280" y2="128" stroke="var(--color-border)" />
+            <line x1="120" y1="84" x2="360" y2="84" stroke="var(--color-border)" />
+            <text x="160" y="74" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">BC</text>
+            <text x="240" y="74" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">wrap</text>
+            <text x="320" y="74" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">adjacent</text>
+            <g class="diagram-labels">
+              <text x="240" y="152" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">Edges touch on 4-var maps — lecture board walkthrough</text>
+            </g>
+          </svg>
+          <figcaption>Topology encodes Boolean adjacency; Gray-code row order lines up neighbors.</figcaption>
+        </figure>
+
+        <div class="interactive-card" role="region" aria-labelledby="l2-kmap-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="l2-kmap-title">2-variable K-map lab</h3>
+            <span class="interactive-badge">Click cells</span>
+          </div>
+          <p style="margin-top: 0">
+            Goal: cover all <strong>1</strong>s with one group of size 4 (the whole map) — possible only if all cells are 1.
+            Toggle cells; try to form a valid <strong>pair</strong> (two adjacent 1s) on the ring (00–01–11–10 wrap for 2-var — here shown as
+            2×2 with left/right wrap mentally).
+          </p>
+          <div class="kmap-grid" id="l2-kmap" aria-label="K map cells"></div>
+          <p class="formula-live" id="l2-kmap-out" aria-live="polite"></p>
+          <button type="button" class="btn" id="l2-kmap-reset">Reset pattern</button>
+        </div>
+
+        <div class="interactive-card" role="region" aria-labelledby="l2-dc-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="l2-dc-title">Don’t-care toggle</h3>
+            <span class="interactive-badge">Concept</span>
+          </div>
+          <p style="margin-top: 0">
+            One output marked <strong>X</strong> means the implementation may treat it as 0 or 1—whichever simplifies logic.
+          </p>
+          <button type="button" class="btn btn-primary" id="l2-dc-btn">Treat X as 1 for simpler cover (demo)</button>
+          <p class="interactive-hint" id="l2-dc-fb" aria-live="polite"></p>
+        </div>
+
+        <h2 id="l2-worked">Worked example — Majority of three</h2>
+        <p>
+          <strong>F = 1</strong> when at least two of A,B,C are 1. Truth table has minterms m3, m5, m6, m7. Minimal SOP often
+          groups into symmetric terms—verify on paper after class.
+        </p>
+        <table class="exec-trace">
+          <thead>
+            <tr>
+              <th>A</th>
+              <th>B</th>
+              <th>C</th>
+              <th>F (maj)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>0</td>
+              <td>0</td>
+              <td>0</td>
+              <td>0</td>
+            </tr>
+            <tr>
+              <td>1</td>
+              <td>1</td>
+              <td>0</td>
+              <td>1</td>
+            </tr>
+            <tr>
+              <td>1</td>
+              <td>1</td>
+              <td>1</td>
+              <td>1</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <section id="l2-recap" class="lecture-recap">
+        <h2>Misconceptions &amp; recap</h2>
+        <div class="misconception-box" style="margin-top: 0">
+          <h3>“Minimal literals ⇒ fastest silicon.”</h3>
+          <p>Physical delay depends on topology, fan-out, and wire—K-map minimizes a logic cost model, not ns automatically.</p>
+        </div>
+        <div class="misconception-box">
+          <h3>“SOP and POS always cost the same.”</h3>
+          <p>One canonical form may share terms better for your library—compare both when area matters.</p>
+        </div>
+        <ul style="margin-top: 1rem">
+          <li>Prove equivalence with identical truth tables—algebra is rewrite rules on that object.</li>
+          <li>Programming <code>if (a &amp;&amp; !b)</code> is the same algebra with C syntax.</li>
+          <li>Next: build <strong>adders and muxes</strong> as structured blocks (Lecture 3).</li>
+        </ul>
+        <p style="margin: 1rem 0 0; font-size: 0.9rem; color: var(--color-text-muted)">
+          Next: <a href="lecture-03.html">Lecture 3</a> — combinational building blocks.
+        </p>
+      </section>
+
+      <nav class="lecture-pager" aria-label="Lecture navigation bottom">
+        <a href="lecture-01.html">← Lecture 1</a>
+        <a href="lecture-03.html">Lecture 3 →</a>
+      </nav>
+      <footer class="lecture-footer">
+        <p>
+          <a href="../../../curriculum/courses/CSE-050/syllabus.md">syllabus</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-050/lectures.md">topics</a>
+          ·
+          <a href="index.html">all lectures</a>
+        </p>
+      </footer>
+    </main>
+    <script>
+      (function () {
+        function wireCheckpoint(id, ok, bad) {
+          var fb = document.getElementById("fb-" + id);
+          if (!fb) return;
+          document.querySelectorAll('[data-check="' + id + '"]').forEach(function (b) {
+            b.addEventListener("click", function () {
+              var good = b.getAttribute("data-choice") === "right";
+              fb.className = "feedback " + (good ? "success" : "info") + " visible";
+              fb.textContent = good ? ok : bad;
+            });
+          });
+        }
+        wireCheckpoint("l2dm", "Correct — NOR of inverted inputs becomes AND of originals.", "Apply De Morgan again.");
+
+        var xorSel = { "01": false, "10": false };
+        document.querySelectorAll("[data-xor]").forEach(function (b) {
+          b.addEventListener("click", function () {
+            var k = b.getAttribute("data-xor");
+            xorSel[k] = !xorSel[k];
+            b.className = "btn" + (xorSel[k] ? " btn-primary" : "");
+            var ok = xorSel["01"] && xorSel["10"] && !xorSel["00"] && !xorSel["11"];
+            document.getElementById("l2-xor-fb").textContent = ok
+              ? "Yes — XOR is 1 only on 01 and 10."
+              : "Toggle: exactly {01,10} should be selected.";
+          });
+        });
+
+        var cells = [
+          { id: 0, v: 0 },
+          { id: 1, v: 0 },
+          { id: 2, v: 0 },
+          { id: 3, v: 0 }
+        ];
+        var kg = document.getElementById("l2-kmap");
+        function renderK() {
+          kg.innerHTML = "";
+          cells.forEach(function (c, i) {
+            var btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "cell" + (c.v ? " on" : "");
+            btn.textContent = c.v ? "1" : "0";
+            btn.addEventListener("click", function () {
+              c.v = c.v ? 0 : 1;
+              renderK();
+              updateKOut();
+            });
+            kg.appendChild(btn);
+          });
+          updateKOut();
+        }
+        function updateKOut() {
+          var n = cells.reduce(function (s, c) {
+            return s + c.v;
+          }, 0);
+          var el = document.getElementById("l2-kmap-out");
+          el.textContent =
+            n === 4
+              ? "All ones → cover F = 1 (constant)."
+              : n >= 2 && (cells[0].v && cells[1].v) || (cells[2].v && cells[3].v) || (cells[0].v && cells[2].v) || (cells[1].v && cells[3].v)
+              ? "Found at least one adjacent pair — good step toward minimal SOP."
+              : "Try placing two adjacent 1s (horizontal neighbors in this 2×2 walkthrough).";
+        }
+        document.getElementById("l2-kmap-reset").addEventListener("click", function () {
+          cells.forEach(function (c) {
+            c.v = 0;
+          });
+          cells[1].v = 1;
+          cells[2].v = 1;
+          renderK();
+        });
+        cells[1].v = 1;
+        cells[2].v = 1;
+        renderK();
+
+        document.getElementById("l2-dc-btn").addEventListener("click", function () {
+          document.getElementById("l2-dc-fb").textContent =
+            "Choosing X=1 might merge two groups; choosing X=0 might not—engineers compare literal counts either way.";
+        });
+      })();
+    </script>
+  </body>
+</html>

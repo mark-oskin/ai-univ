@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CSE-320 · Lecture 3 · Branch prediction</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../../styles/course-lecture.css" />
+    <style>
+      :root {
+        --lecture-accent: #a5f3fc;
+      }
+    </style>
+  </head>
+  <body>
+    <a class="lecture-skip" href="#main">Skip to lesson content</a>
+    <header class="lecture-header">
+      <div class="lecture-header-inner">
+        <nav class="lecture-breadcrumb" aria-label="Breadcrumb">
+          <a href="../../../curriculum/course-catalog.md">Curriculum</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-320/syllabus.md">CSE-320</a>
+          · Lecture 3
+        </nav>
+        <div class="lecture-title-block">
+          <h1>Lecture 3 — Branch prediction (conceptual)</h1>
+          <p class="lecture-meta">Computer Architecture · Online · Interactive</p>
+        </div>
+      </div>
+    </header>
+
+    <main id="main" class="lecture-main">
+      <nav class="lecture-pager" aria-label="Lecture navigation">
+        <a href="lecture-02.html">← Lecture 2</a>
+        <span class="muted">CSE-320 · L3 / 10</span>
+        <a href="lecture-04.html">Lecture 4 →</a>
+      </nav>
+
+                        <section class="lecture-spine" aria-labelledby="lecture-spine-3">
+        <h2 id="lecture-spine-3">Lecture spine</h2>
+        <p class="lecture-spine-source">
+          Mirrors the expanded outline in
+          <a href="../../../curriculum/courses/CSE-320/lectures.md"><code>CSE-320/lectures.md</code></a>
+          (<strong>Lecture 3</strong> — Branch prediction (conceptual)).
+        </p>
+        <p class="lecture-builds-on">
+          <strong>Builds on:</strong> L2 control hazards; probability intuition (<code>MTH-210</code> optional).
+        </p>
+        <h3 class="teachable-lines-heading">Teachable lines (8)</h3>
+        <ol class="teachable-lines">
+          <li>Quantify <strong>branch mispredict penalty</strong> in cycles—why prediction exists (<code>CSE-090</code>).</li>
+          <li>Teach <strong>direction predictors</strong>: static, bimodal, correlating schemes intuition—no hardware implementation exam.</li>
+          <li>Explain <strong>BTB</strong> vs <strong>branch predictor</strong> roles—targets vs outcomes distinction.</li>
+          <li>Discuss <strong>indirect branch</strong> prediction difficulties—polymorphic calls hurt (<code>CSE-110</code> pointer).</li>
+          <li>Profile-guided <strong>layout</strong>: hot/cold splitting—software cooperation with hardware (<code>CSE-255</code>).</li>
+          <li>Honesty: adversarial branch patterns exist—security angle preview (<code>L9</code>).</li>
+          <li>Measurement: <strong>branch MPKI</strong> metrics—interpretation practice (<code>CSE-090</code>).</li>
+          <li>Misconception: “predict always taken” isn&#x27;t silly—depends on workload (<code>CSE-090</code>).</li>
+        </ol>
+      </section>
+
+      <p class="lead-in">
+        Lecture 2 introduced pipelines and <strong>control hazards</strong>: when the machine is not
+        sure which instruction comes next. This lecture stays conceptual—no hardware-description
+        language required—only the idea that C control flow (<code>if</code>, loops, <code>switch</code>)
+        becomes branch and jump instructions at the machine level.
+      </p>
+      <p class="lead-in" style="margin-top: -0.5rem">
+        We ask in order: <strong>what is a branch?</strong>, <strong>why might resolution be late?</strong>,
+        then <strong>why guessing (prediction) can help throughput</strong>. If you only know basic C,
+        treat “PC” as “where the next instruction would come from if we kept walking forward in the
+        compiled program.”
+      </p>
+      <p class="lead-in" style="margin-top: -0.5rem">
+        Expect to spend meaningful time on the toy calculators—branch prediction cannot be absorbed in one
+        skim. Move sliders slowly, narrate “what worsened CPI?” each time, then reset and try another
+        knob.
+      </p>
+
+      <div id="c-warmup" class="lecture-warmup">
+        <h2>Start here — branches without prediction jargon</h2>
+        <div class="grounding-box">
+          <h3>Prerequisites we assume</h3>
+          <p style="margin: 0">
+            Comfortable reading small C programs with <code>if (x &gt; 0)</code>, <code>for</code>,
+            and <code>while</code>. No assembly required—we will show plain-language equivalents of what
+            the CPU must decide. If you have never thought about “machine instructions,” imagine your
+            compiler emits a long list of tiny steps; branches are the steps that can skip ahead or jump
+            backward in that list.
+          </p>
+        </div>
+        <h3>What is a branch instruction?</h3>
+        <p>
+          Ordinary instructions march forward in memory (address +4, +8, …). A
+          <strong>branch</strong> (conditional jump, if/for/while at machine level) can redirect the
+          next fetch to a <em>different</em> address. Until the CPU knows that target and whether the
+          branch is taken, it cannot confidently keep fetching the right path—especially deep in a
+          pipeline (Lecture 2).
+        </p>
+        <p>
+          Map to C: an <code>if</code> chooses between two traces of instructions (“then path” vs “else
+          path”). A <code>while</code> repeatedly jumps back to the test until the condition is false.
+          At machine level those are branches and jumps—the names differ by ISA, but the uncertainty is
+          the same: “should fetch continue straight ahead, or somewhere else?”
+        </p>
+        <h3>The “gap” between fetch and decision</h3>
+        <p>
+          Fetch hardware runs ahead to keep the pipeline full. Branch <strong>resolution</strong>
+          (knowing the outcome) may happen many cycles later. That gap is exactly where
+          <strong>branch prediction</strong> fits: guess continue fetching; if wrong, undo/squash and
+          pay a penalty.
+        </p>
+        <h3>What you’ll learn below</h3>
+        <ul>
+          <li>Why wrong guesses cost CPI (depth × penalty intuition).</li>
+          <li>Why real branch <em>patterns</em> (loops, alternating) change miss rates.</li>
+          <li>How to combine branch frequency × miss rate × penalty into a CPI estimate.</li>
+        </ul>
+        <div class="glossary" aria-label="Lecture 3 glossary">
+          <h3>Mini-glossary</h3>
+          <dl>
+            <dt>Branch (conditional)</dt>
+            <dd>An instruction that may change the next PC; resolution can lag fetch by many cycles.</dd>
+            <dt>Mispredict</dt>
+            <dd>The predictor’s guess did not match the real outcome—wrong-path work is discarded.</dd>
+            <dt>BTB (branch target buffer)</dt>
+            <dd>A table mapping branch PCs to likely targets; helps fetch begin down the right path when direction is known.</dd>
+            <dt>Dynamic fraction of branches</dt>
+            <dd>What share of executed instructions are branches—larger means more “betting” on prediction.</dd>
+          </dl>
+        </div>
+        <div class="checkpoint" role="region" aria-label="Checkpoint: control hazard">
+          <h3>Checkpoint — what are we hiding?</h3>
+          <p>
+            The main reason a CPU <strong>predicts</strong> branches instead of always waiting is to
+            keep the <strong>fetch</strong> path busy despite a late-resolving control hazard. Which
+            statement fits best?
+          </p>
+          <div class="btn-group">
+            <button class="btn" type="button" data-check="l3a" data-choice="wrong">To make branches execute in one cycle</button>
+            <button class="btn btn-primary" type="button" data-check="l3a" data-choice="right">To keep fetching useful work before the outcome is known</button>
+            <button class="btn" type="button" data-check="l3a" data-choice="wrong">To replace the need for a BTB</button>
+          </div>
+          <p class="feedback info visible" id="fb-l3a" style="margin-top: 0.75rem">Choose an option.</p>
+        </div>
+        <div class="checkpoint" role="region" aria-label="Checkpoint: mispredict cost">
+          <h3>Checkpoint — mispredict cost</h3>
+          <p>
+            In a simple model, each <strong>branch mispredict</strong> adds roughly “penalty” cycles to
+            CPI. That penalty is most closely tied to:
+          </p>
+          <div class="btn-group">
+            <button class="btn" type="button" data-check="l3b" data-choice="wrong">The number of general-purpose registers</button>
+            <button class="btn btn-primary" type="button" data-check="l3b" data-choice="right">How much wrong-path work must be squashed (often related to depth/frontend)</button>
+            <button class="btn" type="button" data-check="l3b" data-choice="wrong">Only L1 cache size</button>
+          </div>
+          <p class="feedback info visible" id="fb-l3b" style="margin-top: 0.75rem">Choose an option.</p>
+        </div>
+      </div>
+
+      <aside class="lecture-outline" aria-labelledby="outline-heading">
+        <h2 id="outline-heading">In this lecture</h2>
+        <ol>
+          <li><a href="#c-warmup">Start here — branches, glossary, checkpoints</a></li>
+          <li><a href="#c-why">Why prediction matters</a></li>
+          <li><a href="#c-patterns">Patterns and predictor behavior (toy)</a></li>
+          <li><a href="#c-cost">Mispredict penalty and CPI impact</a></li>
+          <li><a href="#w320-l3">Worked RV branch patterns</a></li>
+          <li><a href="#c-myths">Common misconceptions</a></li>
+          <li><a href="#c-recap">Recap</a></li>
+        </ol>
+      </aside>
+
+      <section id="c-why" class="concept-section">
+        <h2>2. Why prediction matters</h2>
+        <h3 style="font-size: 1.05rem; color: var(--color-text); margin-bottom: 0.5rem">2.1 Waiting is always correct—and slow</h3>
+        <p>
+          You <em>could</em> stall fetch until the branch outcome is known; you would avoid wrong-path
+          work, but the frontend would go idle. Prediction trades occasional cleanup (squash) for
+          sustained throughput when guesses are good—exactly the CPI trade modeled below.
+        </p>
+        <p>
+          When the guess is right, the frontend keeps supplying useful instructions—no idle bubbles
+          from waiting on the branch outcome. When the guess is wrong, work speculatively fetched on
+          the wrong path must be discarded; the cost grows with pipeline depth (see Lecture 2’s
+          speculation playground).
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 124" role="img" aria-labelledby="l3-gap-title">
+            <title id="l3-gap-title">Gap between fetching branches and knowing the outcome</title>
+            <desc>Timeline from fetch to branch resolution with question marks in between.</desc>
+            <rect x="60" y="52" width="88" height="36" rx="6" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="200" y="56" width="160" height="28" rx="4" fill="var(--color-bg)" stroke="var(--color-border)" stroke-dasharray="4 3" stroke-width="1.5" />
+            <rect x="400" y="52" width="112" height="36" rx="6" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <g class="diagram-labels">
+              <text x="8" y="78" fill="var(--color-text-muted)" font-size="11">Time →</text>
+              <text x="104" y="74" text-anchor="middle" fill="var(--color-text)" font-size="12">Branch fetched</text>
+              <text x="280" y="74" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">frontend guesses / keeps fetching</text>
+              <text x="456" y="74" text-anchor="middle" fill="var(--color-text)" font-size="12">Outcome known</text>
+              <text x="280" y="108" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">Longer resolve latency ⇒ more uncertainty cycles</text>
+            </g>
+          </svg>
+          <figcaption>
+            Prediction fills the gap between “we saw a branch” and “we know where execution actually goes.”
+          </figcaption>
+        </figure>
+        <div class="slow-path">
+          <h4>Reading the fetch-vs-resolve interactive (two knobs, one story)</h4>
+          <p>
+            <strong>Fetch width</strong> asks how many instructions per cycle the frontend can pull in
+            when fed from a correct path. Wider fetch means more bytes per cycle can enter the pipeline—so
+            when predictions fail, there may be more wrong-path instructions to squash (this toy exaggerates
+            that effect for visibility).
+          </p>
+          <p>
+            <strong>Resolve latency</strong> counts how many cycles pass between “branch fetched” and
+            “branch outcome truly known.” Longer latency means longer uncertainty—more cycles where fetch
+            must guess or stall. Neither slider names your laptop; both teach the shape of the problem.
+          </p>
+        </div>
+        <div class="interactive-card" role="region" aria-labelledby="t-why-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="t-why-title">Fetch vs resolve gap</h3>
+            <span class="interactive-badge">Explore</span>
+          </div>
+          <div class="slider-row">
+            <label for="fetch-width">
+              Fetch/decode width (instructions/cycle)
+              <span class="value-pill" id="fw-out">4</span>
+            </label>
+            <input type="range" id="fetch-width" min="1" max="8" step="1" value="4" />
+          </div>
+          <div class="slider-row">
+            <label for="resolve-lat">
+              Branch resolve latency (cycles after fetch)
+              <span class="value-pill" id="rl-out">12</span>
+            </label>
+            <input type="range" id="resolve-lat" min="4" max="24" step="1" value="12" />
+          </div>
+          <p class="interactive-hint" id="why-out" aria-live="polite"></p>
+        </div>
+      </section>
+
+      <section id="c-patterns" class="concept-section">
+        <h2>3. Patterns and predictor behavior (toy)</h2>
+        <p>
+          Real predictors combine BTBs, direction predictors (e.g., per-branch 2-bit saturating
+          counters), and return stacks. Here, pick a <strong>synthetic branch outcome pattern</strong>
+          and a toy strategy to see an <em>illustrative</em> miss rate—then connect it to CPI.
+        </p>
+        <p>
+          Reading the buttons in C terms: “taken” (T) means the branch <em>actually</em> redirected
+          execution—like entering the <code>if</code> body or jumping back for another loop iteration.
+          “Not taken” (N) means fall-through—execution continued with the next sequential instruction.
+          Real programs repeat patterns (inner loops exit once per iteration; search loops often skew
+          taken/not-taken). Predictors perform better when behavior is stable or periodic.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 100" role="img" aria-labelledby="l3-pat-title">
+            <title id="l3-pat-title">Branch outcome pattern over time</title>
+            <desc>Repeating sequence of taken and not-taken outcomes as labeled boxes.</desc>
+            <rect x="40" y="40" width="56" height="36" rx="4" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="104" y="40" width="56" height="36" rx="4" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="168" y="40" width="56" height="36" rx="4" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="232" y="40" width="56" height="36" rx="4" fill="var(--color-surface-raised)" stroke="var(--color-border)" stroke-width="1.2" />
+            <g class="diagram-labels">
+              <text x="240" y="22" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">Repeated dynamic outcomes (example)</text>
+              <text x="68" y="62" text-anchor="middle" fill="var(--color-text)" font-size="13">T</text>
+              <text x="132" y="62" text-anchor="middle" fill="var(--color-text)" font-size="13">T</text>
+              <text x="196" y="62" text-anchor="middle" fill="var(--color-text)" font-size="13">N</text>
+              <text x="260" y="62" text-anchor="middle" fill="var(--color-text-muted)" font-size="12">…</text>
+              <text x="340" y="62" fill="var(--color-text-muted)" font-size="11">Predictors learn biases &amp; periodicity</text>
+            </g>
+          </svg>
+          <figcaption>
+            Hardware tables try to correlate past outcomes with the next one—patterns matter as much as
+            single-branch “accuracy.”
+          </figcaption>
+        </figure>
+        <div class="slow-path">
+          <h4>How to use the pattern lab without memorizing branch mnemonics</h4>
+          <p>
+            Step 1: choose a repeating outcome pattern (loop-like, alternating, skewed). Step 2: choose a
+            toy predictor strategy that ignores history (always guess NT, always guess T, or naive toggle).
+            Step 3: read the printed miss rates as <em>relative difficulty</em>, not prophecy.
+          </p>
+          <p>
+            The alternating pattern is adversarial for static strategies—good mental preparation for why
+            real CPUs keep per-branch counters and global history registers. You are not expected to design
+            those tables here; only to appreciate that branch streams have structure exploitable by
+            hardware.
+          </p>
+        </div>
+        <div class="interactive-card" role="region" aria-labelledby="t-pat-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="t-pat-title">Pattern lab</h3>
+            <span class="interactive-badge">Buttons + math</span>
+          </div>
+          <p style="margin-top: 0; font-size: 0.9rem">
+            Pattern repeats every <strong>N</strong> branches (outcomes T/N shown). Predictor:
+            <strong>always not-taken</strong>, <strong>always taken</strong>, or a simple
+            <strong>toggle</strong> (flip prediction each time).
+          </p>
+          <div class="btn-group" style="margin-bottom: 0.75rem">
+            <button type="button" class="btn btn-primary" data-pattern="loop">Inner loop (TTTTN)</button>
+            <button type="button" class="btn" data-pattern="alt">Alternating (TNTN)</button>
+            <button type="button" class="btn" data-pattern="skew">Skewed (90% T)</button>
+          </div>
+          <div class="btn-group" style="margin-bottom: 1rem">
+            <button type="button" class="btn" data-pred="ant">Always NT</button>
+            <button type="button" class="btn" data-pred="at">Always T</button>
+            <button type="button" class="btn" data-pred="tog">Toggle predictor</button>
+          </div>
+          <div class="formula-live" id="pat-result" aria-live="polite"></div>
+          <p class="interactive-hint">
+            The toy miss rates are computed by simulation over one repeating period—use them to
+            build intuition, not to benchmark a real CPU.
+          </p>
+        </div>
+      </section>
+
+      <section id="c-cost" class="concept-section">
+        <h2>4. Mispredict penalties</h2>
+        <p>
+          Combine branch frequency, miss rate, and penalty cycles to estimate added CPI—same core
+          formula as Lecture 2.
+        </p>
+        <p>
+          Plain-language decoding of the sliders: “branch fraction” asks what share of executed
+          machine instructions are branches—loopy C code can be surprisingly branch-heavy because each
+          <code>for</code> iteration updates and tests the index. “Mispredict rate” means: when we
+          guessed the branch direction, how often were we wrong? “Penalty” counts how many extra cycles
+          we pay per wrong guess (flush/squash story from Lecture 2). The calculator multiplies those
+          three effects into an <em>average</em> CPI bump—good for intuition, not a replacement for
+          measurement on a real machine.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 110" role="img" aria-labelledby="l3-cpi-title">
+            <title id="l3-cpi-title">Branch CPI impact as fraction times mispredict rate times penalty</title>
+            <desc>Three inputs multiply into delta CPI contribution.</desc>
+            <rect x="10" y="36" width="130" height="44" rx="6" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.3" />
+            <rect x="168" y="36" width="130" height="44" rx="6" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.3" />
+            <rect x="326" y="36" width="130" height="44" rx="6" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.3" />
+            <g class="diagram-labels">
+              <text x="75" y="58" text-anchor="middle" fill="var(--color-text)" font-size="12">Branch fraction</text>
+              <text x="75" y="72" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">how many branches</text>
+              <text x="150" y="62" fill="var(--lecture-accent)" font-size="16">×</text>
+              <text x="233" y="58" text-anchor="middle" fill="var(--color-text)" font-size="12">Miss rate</text>
+              <text x="233" y="72" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">wrong guesses</text>
+              <text x="308" y="62" fill="var(--lecture-accent)" font-size="16">×</text>
+              <text x="391" y="58" text-anchor="middle" fill="var(--color-text)" font-size="12">Penalty</text>
+              <text x="391" y="72" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">cycles wasted</text>
+              <text x="470" y="62" fill="var(--lecture-accent)" font-size="16">≈</text>
+              <text x="248" y="98" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">ΔCPI contribution (first-order intuition)</text>
+            </g>
+          </svg>
+          <figcaption>
+            All three factors participate—high accuracy cannot rescue you if branches are rare, or penalties
+            tiny; conversely modest miss rates hurt when branches dominate and flushes are deep.
+          </figcaption>
+        </figure>
+        <div class="slow-path">
+          <h4>Walking the CPI bridge one multiplier at a time</h4>
+          <p>
+            Hold mispredict rate and penalty fixed, raise branch fraction: branches happen more often, so
+            prediction matters more often—ΔCPI rises. Hold branch fraction and penalty, worsen mispredict
+            rate: more squashes per branch—ΔCPI rises. Hold the first two, raise penalty cycles: each
+            mistake hurts more—ΔCPI rises.
+          </p>
+          <p>
+            This multiplicative structure is why “95% accuracy” alone is meaningless: multiply by near-zero
+            branch frequency and large penalties still might not dominate; multiply by 40% branch ops and
+            even small miss rates hurt.
+          </p>
+        </div>
+        <div class="interactive-card" role="region" aria-labelledby="t-cost-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="t-cost-title">CPI bridge calculator</h3>
+            <span class="interactive-badge">Sliders</span>
+          </div>
+          <div class="slider-row">
+            <label for="br-f">
+              Branch fraction
+              <span class="value-pill" id="br-f2">0.20</span>
+            </label>
+            <input type="range" id="br-f" min="0.05" max="0.35" step="0.01" value="0.2" />
+          </div>
+          <div class="slider-row">
+            <label for="miss-r">
+              Mispredict rate (from lab or manual)
+              <span class="value-pill" id="miss-r2">0.10</span>
+            </label>
+            <input type="range" id="miss-r" min="0.01" max="0.4" step="0.01" value="0.1" />
+          </div>
+          <div class="slider-row">
+            <label for="pen">
+              Penalty (cycles)
+              <span class="value-pill" id="pen2">15</span>
+            </label>
+            <input type="range" id="pen" min="5" max="25" step="1" value="15" />
+          </div>
+          <div class="metric-grid">
+            <div>
+              <div class="metric-label">ΔCPI from branches</div>
+              <div class="metric-big" id="dcpi">0.300</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="w320-l3" class="concept-section" aria-labelledby="w320-l3-h">
+        <h2 id="w320-l3-h">5. Worked example — RISC-V branches: forward skip vs backward taken loop</h2>
+        <p>
+          The predictor sees <em>PC</em> and branch history, not C source. Two common RV64 patterns: an
+          <code>if</code> with forward-not-taken bias, and a <code>while</code> with a backward taken edge.
+        </p>
+        <pre class="asm-listing">    beq  a0, zero, skip     <span class="cmt"># if (a0==0) — forward PC offset when not taken</span>
+    addi t0, t0, 1
+skip:
+    ...</pre>
+        <pre class="asm-listing">loop:
+    ...
+    bnez a1, loop            <span class="cmt"># while(...) — often T/NT/NT/… on exit</span></pre>
+        <table class="exec-trace">
+          <thead>
+            <tr>
+              <th scope="col">Mechanism</th>
+              <th scope="col">What must be right</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Direction predictor</td>
+              <td>Whether the branch is taken; drives fetch after decode-ish timing (μarch specific).</td>
+            </tr>
+            <tr>
+              <td>BTB / target</td>
+              <td>Where to fetch on taken—especially for <code>jalr</code> and computed targets (CSE-090 L3–4 call patterns).</td>
+            </tr>
+          </tbody>
+        </table>
+        <p style="font-size: 0.9rem; color: var(--color-text-muted)">
+          “Always taken” is not crazy for inner loops; static hints and profile-guided layout cooperate with the predictor.
+        </p>
+      </section>
+
+      <section id="c-myths" class="concept-section" aria-labelledby="h-m3">
+        <h2 id="h-m3">6. Common misconceptions</h2>
+        <p style="color: var(--color-text-muted); margin-bottom: 1rem">
+          Branch prediction sits at the intersection of probability and engineering constraints. These
+          myths encode tempting one-number summaries—replace them with three-part reasoning (frequency ×
+          miss × penalty).
+        </p>
+        <div class="misconception-box" style="margin-top: 0">
+          <h3>“A 95% accurate predictor always adds almost zero to CPI.”</h3>
+          <p>
+            It depends on <strong>how often</strong> you branch, <strong>how often</strong> you
+            mispredict, and the <strong>penalty in cycles</strong>—all three matter.
+          </p>
+          <p>
+            Example sketch: 5% mispredict sounds tiny, but if half your dynamic instructions are branches
+            and each mispredict costs ~15 cycles, you can still measure a visible CPI bump—context matters
+            more than the headline accuracy percentage.
+          </p>
+        </div>
+        <div class="misconception-box">
+          <h3>“Lecture 2’s formula is a datasheet for a real core.”</h3>
+          <p>
+            It is a <strong>teaching</strong> decomposition; real frontends, ROBs, and memory stalls
+            add many more terms.
+          </p>
+          <p>
+            Hardware vendors publish different metrics (IPC, cache MPKI, …) because the full story always
+            involves memory system interaction—never reduce a CPU to one formula from a lecture slide.
+          </p>
+        </div>
+        <div class="misconception-box">
+          <h3>“Toggling a toy predictor in this lab is how silicon picks tables.”</h3>
+          <p>
+            The pattern lab is for <em>intuition</em> (patterns change difficulty); real predictors
+            combine per-branch state, global history, and more.
+          </p>
+          <p>
+            Silicon teams simulate huge workloads against proposed predictors; students simulate three
+            buttons. The pedagogical goal is recognizing structure in branch streams, not claiming you
+            built a competitive predictor.
+          </p>
+        </div>
+      </section>
+
+      <section id="c-recap" class="lecture-recap" aria-labelledby="h-r3">
+        <h2 id="h-r3">7. Recap</h2>
+        <p style="margin: 0 0 0.75rem; font-size: 0.95rem; color: var(--color-text-muted)">
+          Say these slowly; if you notice yourself fuzzy on “PC” vs “branch outcome,” revisit the warmup
+          C-language mapping before Lecture 4.
+        </p>
+        <ul>
+          <li>What a <strong>control hazard</strong> is and <strong>why fetch runs ahead of resolution</strong>.</li>
+          <li>How <code>f<sub>br</sub> × mispredict × penalty</code> links to <strong>extra CPI</strong> in the toy model.</li>
+          <li>Why <strong>branch outcome patterns</strong> change how “easy” a predictor’s job is.</li>
+          <li>How higher fetch width / longer resolve latency change the <em>shape</em> of wrong-path waste (qualitative).</li>
+          <li>Why “accuracy” alone never answers performance questions without branch frequency and penalty context.</li>
+        </ul>
+        <p style="margin: 1rem 0 0; font-size: 0.9rem; color: var(--color-text-muted)">
+          Next: <a href="lecture-04.html">Lecture 4</a> (out-of-order execution and the ROB).
+        </p>
+      </section>
+
+      <nav class="lecture-pager" aria-label="Lecture navigation bottom">
+        <a href="lecture-02.html">← Lecture 2</a>
+        <span class="muted">Lecture 3</span>
+        <a href="lecture-04.html">Lecture 4 →</a>
+      </nav>
+
+      <footer class="lecture-footer">
+        <p>
+          <a href="../../../curriculum/courses/CSE-320/syllabus.md">Syllabus</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-320/lectures.md">Topic list</a>
+        </p>
+      </footer>
+    </main>
+
+    <script>
+      (function () {
+        function wireCheckpoint(id, correctText, wrongText) {
+          var fb = document.getElementById("fb-" + id);
+          if (!fb) return;
+          document.querySelectorAll('[data-check="' + id + '"]').forEach(function (b) {
+            b.addEventListener("click", function () {
+              var ok = b.getAttribute("data-choice") === "right";
+              fb.className = "feedback " + (ok ? "success" : "info") + " visible";
+              fb.textContent = ok ? correctText : wrongText;
+            });
+          });
+        }
+        wireCheckpoint(
+          "l3a",
+          "Right: prediction keeps the pipeline supplied before the branch is fully resolved—subject to mispredict cleanup.",
+          "Not quite: the issue is the gap between fetch and when the next PC is certain."
+        );
+        wireCheckpoint(
+          "l3b",
+          "Right: a mispredict implies throwing away in-flight work; rough penalty scales with how deep/wide that work is (toy model).",
+          "Not quite: think wrong-path + squash cost, not register count for its own sake."
+        );
+
+        var fw = document.getElementById("fetch-width");
+        var rl = document.getElementById("resolve-lat");
+        var whyOut = document.getElementById("why-out");
+        function updWhy() {
+          var w = parseInt(fw.value, 10);
+          var L = parseInt(rl.value, 10);
+          document.getElementById("fw-out").textContent = String(w);
+          document.getElementById("rl-out").textContent = String(L);
+          whyOut.innerHTML =
+            "Per branch, up to ~<strong>" +
+            Math.min(L, L * w) +
+            "</strong> wrong-path μops could be fetched before resolve (very rough toy bound). Higher width/deeper pipelines amplify wasted work when predictors fail.";
+        }
+        fw.addEventListener("input", updWhy);
+        rl.addEventListener("input", updWhy);
+        updWhy();
+
+        var outcomes = [];
+        function makePattern(kind) {
+          if (kind === "loop") outcomes = [true, true, true, true, false];
+          else if (kind === "alt") outcomes = [true, false, true, false];
+          else outcomes = [
+            true, true, true, true, true, true, true, true, true, false,
+          ];
+        }
+        makePattern("loop");
+
+        function sim(predKind) {
+          var n = outcomes.length;
+          var misses = 0;
+          for (var i = 0; i < n; i++) {
+            var actual = outcomes[i];
+            var guess;
+            if (predKind === "ant") guess = false;
+            else if (predKind === "at") guess = true;
+            else guess = i % 2 === 1;
+            if (guess !== actual) misses++;
+          }
+          return misses / n;
+        }
+
+        var curPred = "ant";
+        function renderPat() {
+          var mAnt = sim("ant");
+          var mAt = sim("at");
+          var mTog = sim("tog");
+          document.getElementById("pat-result").innerHTML =
+            "Toy mispredict rates over one period: <strong>Always NT</strong> → " +
+            (mAnt * 100).toFixed(1) +
+            "%; <strong>Always T</strong> → " +
+            (mAt * 100).toFixed(1) +
+            "%; <strong>Toggle</strong> → " +
+            (mTog * 100).toFixed(1) +
+            "%.";
+        }
+
+        document.querySelectorAll("[data-pattern]").forEach(function (b) {
+          b.addEventListener("click", function () {
+            makePattern(b.getAttribute("data-pattern"));
+            document.querySelectorAll("[data-pattern]").forEach(function (x) {
+              x.classList.remove("btn-primary");
+            });
+            b.classList.add("btn-primary");
+            renderPat();
+            var sync =
+              curPred === "ant"
+                ? sim("ant")
+                : curPred === "at"
+                ? sim("at")
+                : sim("tog");
+            document.getElementById("miss-r").value = String(sync);
+            updCpi();
+          });
+        });
+        document.querySelectorAll("[data-pred]").forEach(function (b) {
+          b.addEventListener("click", function () {
+            curPred = b.getAttribute("data-pred");
+            document.querySelectorAll("[data-pred]").forEach(function (x) {
+              x.classList.remove("btn-primary");
+            });
+            b.classList.add("btn-primary");
+            var m = curPred === "ant" ? sim("ant") : curPred === "at" ? sim("at") : sim("tog");
+            document.getElementById("miss-r").value = String(m);
+            document.getElementById("miss-r2").textContent = m.toFixed(2);
+            updCpi();
+            renderPat();
+          });
+        });
+        renderPat();
+
+        function updCpi() {
+          var f = parseFloat(document.getElementById("br-f").value, 10);
+          var m = parseFloat(document.getElementById("miss-r").value, 10);
+          var p = parseFloat(document.getElementById("pen").value, 10);
+          document.getElementById("br-f2").textContent = f.toFixed(2);
+          document.getElementById("miss-r2").textContent = m.toFixed(2);
+          document.getElementById("pen2").textContent = String(p);
+          document.getElementById("dcpi").textContent = (f * m * p).toFixed(3);
+        }
+        document.getElementById("br-f").addEventListener("input", updCpi);
+        document.getElementById("miss-r").addEventListener("input", updCpi);
+        document.getElementById("pen").addEventListener("input", updCpi);
+        updCpi();
+      })();
+    </script>
+  </body>
+</html>

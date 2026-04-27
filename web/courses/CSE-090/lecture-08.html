@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CSE-090 · Lecture 8 · Virtual memory overview</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700&family=JetBrains+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../../styles/course-lecture.css" />
+    <style>
+      :root {
+        --lecture-accent: #fbbf24;
+      }
+    </style>
+  </head>
+  <body>
+    <a class="lecture-skip" href="#main">Skip to lesson content</a>
+
+    <header class="lecture-header">
+      <div class="lecture-header-inner">
+        <nav class="lecture-breadcrumb" aria-label="Breadcrumb">
+          <a href="../../../curriculum/course-catalog.md">Curriculum</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-090/syllabus.md">CSE-090</a>
+          · Lecture 8
+        </nav>
+        <div class="lecture-title-block">
+          <h1>Lecture 8 — Virtual memory overview</h1>
+          <p class="lecture-meta">Computer Organization &amp; Assembly · Online · Interactive</p>
+        </div>
+      </div>
+    </header>
+
+    <main id="main" class="lecture-main">
+      <nav class="lecture-pager" aria-label="Lecture navigation">
+        <a href="lecture-07.html">← Lecture 7</a>
+        <span class="muted">CSE-090 · L8 / 10</span>
+        <a href="lecture-09.html">Lecture 9 →</a>
+      </nav>
+
+                                                                                          <section class="lecture-spine" aria-labelledby="lecture-spine-8">
+        <h2 id="lecture-spine-8">Lecture spine</h2>
+        <p class="lecture-spine-source">
+          Mirrors the expanded outline in
+          <a href="../../../curriculum/courses/CSE-090/lectures.md"><code>CSE-090/lectures.md</code></a>
+          (<strong>Lecture 8</strong> — Virtual memory overview).
+        </p>
+        <p class="lecture-builds-on">
+          <strong>Builds on:</strong> L7 (physical memory latency); L1 (OS role preview).
+        </p>
+        <h3 class="teachable-lines-heading">Teachable lines (7)</h3>
+        <ol class="teachable-lines">
+          <li>Motivate <strong>large private VA space</strong> per process and <strong>isolation</strong> goals.</li>
+          <li>Split VA into <strong>VPN + offset</strong>; map VPN→PFN via <strong>multi-level page tables</strong> (cost of walks).</li>
+          <li>Position <strong>TLB</strong> as translation cache; distinguish <strong>TLB miss</strong> vs <strong>page fault</strong>.</li>
+          <li>Describe <strong>demand paging</strong> vs <strong>invalid access</strong> outcomes (fault → OS handler).</li>
+          <li>Interpret <strong>PTE permission bits</strong> and <strong>W^X / DEP</strong> intuition.</li>
+          <li>Narrate three outcomes for one <strong><code>ld</code></strong>: <strong>TLB hit</strong>, <strong>TLB miss + successful walk</strong>, <strong>faultable PTE</strong>.</li>
+          <li>Note <strong>fence / SFENCE.VMA</strong> class instructions exist for OS-visible translation coherence (preview only).</li>
+        </ol>
+      </section>
+
+      <p class="lead-in">
+        Programs manipulate <strong>virtual addresses</strong>; DRAM is named by <strong>physical
+        addresses</strong>. Page tables (managed by the OS, walked by hardware) map pages to frames; the
+        <strong>TLB</strong> caches translations. Protection and isolation are why user pointers are not raw
+        physical addresses.
+        Every RV64 <strong><code>ld</code></strong>/<strong><code>sd</code></strong> raises the question: translation hit,
+        table walk, or fault—before bytes move on the DRAM bus.
+      </p>
+
+      <div class="grounding-box lecture-segment-map">
+        <h3>How this lecture is structured</h3>
+        <p style="margin: 0">
+          Sub-topics first appear in
+          <a href="../../../curriculum/courses/CSE-090/lectures.md"><code>lectures.md</code> → Lecture 8</a>.
+          Segments <strong>A–D</strong>: VM goals → address translation → faults → PTE protection; worked section adds a
+          three-outcome translation story for one load.
+        </p>
+      </div>
+
+      <div id="c-warmup" class="lecture-warmup">
+        <h2>Start here — translation path</h2>
+
+        <h3 id="l8-seg-a">Segment A — Goals of virtual memory</h3>
+        <h4 class="segment-subhead" id="l8-a1">A1 — Large private address space per process</h4>
+        <p>
+          User code reasons about contiguous virtual ranges far larger than installed DRAM; the kernel maps subsets to
+          physical frames or leaves them unmapped until touched. Each process receives the <strong>illusion</strong> of its
+          own isolated space while sharing hardware safely.
+        </p>
+        <h4 class="segment-subhead" id="l8-a2">A2 — Isolation between processes</h4>
+        <p>
+          Distinct page tables mean one process cannot name another’s physical frames without kernel mediation—combined with
+          privilege levels and PTE permission bits, this is the hardware basis for memory protection (details in Segment D).
+        </p>
+
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 158" role="img" aria-labelledby="o8-tr-title">
+            <title id="o8-tr-title">VA to PA</title>
+            <defs>
+              <marker id="o8mk" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <polygon points="0 0, 8 4, 0 8" fill="var(--lecture-accent)" />
+              </marker>
+            </defs>
+            <rect x="40" y="44" width="128" height="52" rx="10" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="232" y="36" width="176" height="68" rx="10" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <rect x="472" y="44" width="128" height="52" rx="10" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <line x1="170" y1="70" x2="228" y2="70" stroke="var(--lecture-accent)" stroke-width="2" marker-end="url(#o8mk)" />
+            <line x1="410" y1="70" x2="468" y2="70" stroke="var(--lecture-accent)" stroke-width="2" marker-end="url(#o8mk)" />
+            <g class="diagram-labels">
+              <text x="104" y="74" text-anchor="middle" fill="var(--color-text)" font-size="12">Virtual</text>
+              <text x="320" y="74" text-anchor="middle" fill="var(--color-text)" font-size="12">MMU + tables</text>
+              <text x="536" y="74" text-anchor="middle" fill="var(--color-text)" font-size="12">Physical</text>
+              <text x="320" y="24" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">TLB hits skip full multi-level walks</text>
+              <text x="320" y="136" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">fault if invalid / protection violation</text>
+            </g>
+          </svg>
+          <figcaption>
+            Every load/store uses a VA; translation adds latency when TLB misses.
+          </figcaption>
+        </figure>
+
+        <div class="glossary" aria-label="glossary">
+          <h3>Mini-glossary</h3>
+          <dl>
+            <dt>Page / frame</dt>
+            <dd>Fixed-size aligned chunks—virtual page numbers map to physical frame numbers.</dd>
+            <dt>TLB</dt>
+            <dd>Cache of VPN→PFN (+ metadata)—associativity matters under thrash.</dd>
+            <dt>Paging vs segmentation</dt>
+            <dd>Modern OSes primarily page; segments linger as legacy on some ISAs.</dd>
+          </dl>
+        </div>
+      </div>
+
+      <aside class="lecture-outline" aria-labelledby="outline-heading">
+        <h2 id="outline-heading">In this lecture (see <code>lectures.md</code> Lecture 8)</h2>
+        <ol>
+          <li>
+            <a href="#l8-seg-a"><span class="outline-seg">A</span> VM goals</a>
+            <ul>
+              <li><a href="#l8-a1">A1</a> private AS · <a href="#l8-a2">A2</a> isolation</li>
+            </ul>
+          </li>
+          <li>
+            <a href="#l8-seg-b"><span class="outline-seg">B</span> Translation</a>
+            <ul>
+              <li><a href="#l8-b1">B1</a> VPN / walk · <a href="#l8-b2">B2</a> TLB</li>
+            </ul>
+          </li>
+          <li>
+            <a href="#l8-seg-c"><span class="outline-seg">C</span> Faults &amp; OS</a>
+            <ul>
+              <li><a href="#l8-c1">C1</a> resident vs invalid</li>
+            </ul>
+          </li>
+          <li>
+            <a href="#l8-seg-d"><span class="outline-seg">D</span> Protection</a>
+            <ul>
+              <li><a href="#l8-d1">D1</a> PTE bits · W^X</li>
+            </ul>
+          </li>
+          <li>
+            <a href="#l8-worked">Worked VA split</a> · <a href="#l8-worked-paths">three load outcomes</a>
+          </li>
+          <li><a href="#c-myths">Misconceptions</a></li>
+          <li><a href="#c-recap">Recap</a></li>
+        </ol>
+      </aside>
+
+      <section id="c-bits" class="concept-section">
+        <h2 id="l8-seg-b">2. Segment B — Address translation</h2>
+
+        <h4 class="segment-subhead" id="l8-b1">B1 — VPN / PFN; multi-level page tables; walk cost</h4>
+        <p>
+          Page offset bits index within the frame; VPN indexes the page table hierarchy. Larger pages shrink
+          table depth but increase internal fragmentation trade-offs.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 92" role="img" aria-labelledby="o8-bit-title">
+            <title id="o8-bit-title">Virtual address fields</title>
+            <rect x="48" y="36" width="260" height="44" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="312" y="36" width="260" height="44" rx="8" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <g class="diagram-labels">
+              <text x="178" y="62" text-anchor="middle" fill="var(--color-text)" font-size="12">VPN</text>
+              <text x="442" y="62" text-anchor="middle" fill="var(--color-text)" font-size="12">page offset</text>
+              <text x="310" y="82" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">split depends on page size</text>
+            </g>
+          </svg>
+          <figcaption>
+            Hardware slices the VA after TLB lookup supplies the PFN to concatenate with offset.
+          </figcaption>
+        </figure>
+        <div class="interactive-card" role="region" aria-labelledby="o8-pg-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="o8-pg-title">Offset bits from page size</h3>
+            <span class="interactive-badge">Slider</span>
+          </div>
+          <div class="slider-row">
+            <label for="o8-pg">Page size (bytes, power of two) <span class="value-pill" id="o8-pg-out">4096</span></label>
+            <input type="range" id="o8-pg" min="12" max="16" step="1" value="12" />
+          </div>
+          <p class="formula-live" id="o8-bits-out" aria-live="polite"></p>
+          <p class="interactive-hint">Slider stores log₂(page size); output shows offset bit count.</p>
+        </div>
+
+        <h4 class="segment-subhead" id="l8-b2">B2 — TLB as translation cache; TLB miss vs page fault</h4>
+        <p>
+          A <strong>TLB miss</strong> means “no cached VPN→PFN translation”—hardware may walk page tables in structured
+          steps (still potentially hitting lower caches). A <strong>page fault</strong> usually means the PTE says “not
+          resident” or invalid protection—software must satisfy demand paging or deliver <code>SIGSEGV</code>.
+        </p>
+
+        <div class="checkpoint" role="region" aria-label="Checkpoint TLB">
+          <h3>Checkpoint — TLB role</h3>
+          <p>The TLB primarily reduces:</p>
+          <div class="btn-group">
+            <button class="btn" type="button" data-check="o8a" data-choice="wrong">ALU carry propagation delay</button>
+            <button class="btn btn-primary" type="button" data-check="o8a" data-choice="right">Page table walk latency on hits</button>
+            <button class="btn" type="button" data-check="o8a" data-choice="wrong">Branch prediction table size</button>
+          </div>
+          <p class="feedback info visible" id="fb-o8a" style="margin-top: 0.75rem"></p>
+        </div>
+      </section>
+
+      <section id="c-fault" class="concept-section">
+        <h2 id="l8-seg-c">3. Segment C — Faults and OS</h2>
+
+        <h4 class="segment-subhead" id="l8-c1">C1 — Valid reference but not resident vs invalid reference</h4>
+        <p>
+          Demand paging: first touch or eviction may leave a legal VA unmapped to DRAM—the kernel allocates a frame,
+          fills content, adjusts PTEs, and resumes. An invalid VA or forbidden access raises a fault the kernel maps to a
+          signal or core dump path rather than silently fixing.
+        </p>
+
+        <div class="checkpoint" role="region" aria-label="Checkpoint kernel">
+          <h3>Checkpoint — page fault</h3>
+          <p>A load to a valid VA that is not currently resident may:</p>
+          <div class="btn-group">
+            <button class="btn btn-primary" type="button" data-check="o8b" data-choice="right">Trap to the OS to page in or signal an error</button>
+            <button class="btn" type="button" data-check="o8b" data-choice="wrong">Always return zero silently</button>
+            <button class="btn" type="button" data-check="o8b" data-choice="wrong">Hardware completes without OS</button>
+          </div>
+          <p class="feedback info visible" id="fb-o8b" style="margin-top: 0.75rem"></p>
+        </div>
+      </section>
+
+      <section id="c-prot" class="concept-section">
+        <h2 id="l8-seg-d">4. Segment D — Protection</h2>
+
+        <h4 class="segment-subhead" id="l8-d1">D1 — PTE permission bits; W^X / DEP intuition</h4>
+        <p>
+          PTEs carry R/W/X and user/supervisor bits—MMU enforces on every access. W^X policies (no writable +
+          executable pages) mitigate code injection—OS collaborates with hardware.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 100" role="img" aria-labelledby="o8-pr-title">
+            <title id="o8-pr-title">Permission check</title>
+            <rect x="60" y="36" width="160" height="48" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="320" y="36" width="160" height="48" rx="8" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <defs>
+              <marker id="o8m2" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <polygon points="0 0, 8 4, 0 8" fill="var(--lecture-accent)" />
+              </marker>
+            </defs>
+            <line x1="222" y1="60" x2="316" y2="60" stroke="var(--lecture-accent)" stroke-width="2" marker-end="url(#o8m2)" />
+            <g class="diagram-labels">
+              <text x="140" y="62" text-anchor="middle" fill="var(--color-text)" font-size="12">Access request</text>
+              <text x="400" y="62" text-anchor="middle" fill="var(--color-text)" font-size="12">Allowed?</text>
+              <text x="270" y="88" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">fault if PTE forbids operation</text>
+            </g>
+          </svg>
+          <figcaption>
+            Kernel can update PTEs—user code cannot bypass MMU checks.
+          </figcaption>
+        </figure>
+        <div class="checkpoint" role="region" aria-label="Checkpoint W XOR X">
+          <h3>Checkpoint — W^X idea</h3>
+          <p>Making stack pages non-executable primarily mitigates:</p>
+          <div class="btn-group">
+            <button class="btn" type="button" data-check="o8c" data-choice="wrong">Floating-point rounding surprises</button>
+            <button class="btn btn-primary" type="button" data-check="o8c" data-choice="right">Injecting code into writable memory regions</button>
+            <button class="btn" type="button" data-check="o8c" data-choice="wrong">Cache conflict misses</button>
+          </div>
+          <p class="feedback info visible" id="fb-o8c" style="margin-top: 0.75rem"></p>
+        </div>
+      </section>
+
+      <section id="l8-worked" class="concept-section" aria-labelledby="l8-worked-h">
+        <h2 id="l8-worked-h">5. Worked example — virtual address two-piece split (page-offset intuition)</h2>
+        <p>
+          Every user-space load/store uses a <strong>virtual address</strong>. Before physical RAM bytes are touched, the
+          MMU maps the VPN (page number part) through page tables; the <strong>page offset</strong> bits pass through
+          unchanged—same offset in VA and PA for the mapped page.
+        </p>
+        <pre class="asm-listing"><span class="cmt"># EA = rs1 + imm — MMU sees full XLEN virtual address on translate</span>
+sw  t0, 12(sp)</pre>
+        <p>
+          Take a <strong>48-bit user VA</strong> on RV64 (many OS configs): <code>0x0000_7ABC_DEF0</code>. With a common
+          <strong>4 KiB page</strong>, the low <strong>12 bits</strong> are the page offset (here
+          <code>0xEF0</code>); the upper bits index into page tables as VPN pieces—exact split across levels is OS/platform
+          defined.
+        </p>
+        <table class="exec-trace">
+          <thead>
+            <tr>
+              <th scope="col">Piece</th>
+              <th scope="col">Example</th>
+              <th scope="col">Narrative</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Page offset</td>
+              <td>bits [11:0] → <code>0xEF0</code></td>
+              <td>Selects byte within the page; unchanged when VPN maps to some PFN.</td>
+            </tr>
+            <tr>
+              <td>VPN (concept)</td>
+              <td>upper bits of VA</td>
+              <td>Walked through multi-level PTEs to obtain PFN + permission checks.</td>
+            </tr>
+          </tbody>
+        </table>
+        <p style="font-size: 0.9rem; color: var(--color-text-muted)">
+          If the TLB holds this VPN→PFN mapping, translation completes without memory walks—miss walks pay multi-level
+          latency until the entry is filled.
+        </p>
+
+        <h3 id="l8-worked-paths">Three outcomes for one user <code>ld</code></h3>
+        <pre class="asm-listing">ld   a0, 0(a1)    <span class="cmt"># effective VA in a1 + imm — MMU resolves before data memory</span></pre>
+        <table class="exec-trace">
+          <thead>
+            <tr>
+              <th scope="col">Case</th>
+              <th scope="col">What happened</th>
+              <th scope="col">Who fixes it</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>TLB hit</strong></td>
+              <td>VPN→PFN (+ perms) found in TLB—concatenate PFN with page offset quickly.</td>
+              <td>Common fast path for steady-state code.</td>
+            </tr>
+            <tr>
+              <td><strong>TLB miss, valid PTE</strong></td>
+              <td>Hardware walks page tables (often assisted by paging caches); fills TLB entry.</td>
+              <td>Still “just slow translation”—no OS page-in yet if PTE marked present.</td>
+            </tr>
+            <tr>
+              <td><strong>Page fault</strong></td>
+              <td>PTE invalid / not resident / permission violation—cannot complete load legally.</td>
+              <td>Kernel handler: demand page-in, grow stack, or deliver signal—then retry user insn.</td>
+            </tr>
+          </tbody>
+        </table>
+        <p style="font-size: 0.9rem; color: var(--color-text-muted)">
+          OS kernels use instructions such as <strong><code>SFENCE.VMA</code></strong> (RISC-V priv ISA) after changing
+          page tables so translation structures stay coherent—user courses defer details to <code>CSE-210</code>.
+        </p>
+      </section>
+
+      <section id="c-myths" class="concept-section">
+        <h2>6. Misconceptions</h2>
+        <div class="misconception-box" style="margin-top: 0">
+          <h3>“Virtual memory gives infinite RAM.”</h3>
+          <p>Backing store is finite—thrashing still happens.</p>
+        </div>
+        <div class="misconception-box">
+          <h3>“Every access walks four levels.”</h3>
+          <p>TLB hits skip walks; huge pages reduce depth; workload dependent.</p>
+        </div>
+      </section>
+
+      <section id="c-recap" class="lecture-recap">
+        <h2>7. Recap</h2>
+        <ul>
+          <li>MMU translates VA→PA using OS-managed tables + hardware walkers.</li>
+          <li>TLB caches translations; misses pay multi-level costs.</li>
+          <li>PTE bits enforce protection; faults enter the kernel.</li>
+        </ul>
+        <p style="margin: 1rem 0 0; font-size: 0.9rem; color: var(--color-text-muted)">
+          Next: <a href="lecture-09.html">Lecture 9</a> — I/O and interrupts.
+        </p>
+      </section>
+
+      <nav class="lecture-pager" aria-label="Lecture navigation bottom">
+        <a href="lecture-07.html">← Lecture 7</a>
+        <span class="muted">Lecture 8</span>
+        <a href="lecture-09.html">Lecture 9 →</a>
+      </nav>
+
+      <footer class="lecture-footer">
+        <p>
+          <a href="../../../curriculum/courses/CSE-090/syllabus.md">CSE-090 syllabus</a>
+          ·
+          <a href="index.html">All web lectures</a>
+        </p>
+      </footer>
+    </main>
+
+    <script>
+      (function () {
+        function wireCheckpoint(id, ok, bad) {
+          var fb = document.getElementById("fb-" + id);
+          if (!fb) return;
+          document.querySelectorAll('[data-check="' + id + '"]').forEach(function (b) {
+            b.addEventListener("click", function () {
+              var good = b.getAttribute("data-choice") === "right";
+              fb.className = "feedback " + (good ? "success" : "info") + " visible";
+              fb.textContent = good ? ok : bad;
+            });
+          });
+        }
+        wireCheckpoint("o8a", "Correct — TLB caches translations.", "TLBs avoid repeated page walks.");
+        wireCheckpoint(
+          "o8b",
+          "Right — OS handles demand paging / SIGSEGV paths.",
+          "Faults trap to kernel software."
+        );
+        wireCheckpoint(
+          "o8c",
+          "Yes — DEP/W^X targets executable data injections.",
+          "Non-exec writable pages reduce shellcode effectiveness."
+        );
+
+        var pgEl = document.getElementById("o8-pg");
+        function updPg() {
+          var exp = parseInt(pgEl.value, 10);
+          var bytes = Math.pow(2, exp);
+          document.getElementById("o8-pg-out").textContent = String(bytes);
+          document.getElementById("o8-bits-out").textContent =
+            "Offset field uses log₂(" + bytes + ") = " + exp + " bits (VPN uses the rest of the VA width).";
+        }
+        ["input", "change"].forEach(function (ev) {
+          pgEl.addEventListener(ev, updPg);
+        });
+        updPg();
+      })();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CSE-320 · Lecture 9 · Architecture and security</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../../styles/course-lecture.css" />
+    <style>
+      :root {
+        --lecture-accent: #fb923c;
+      }
+    </style>
+  </head>
+  <body>
+    <a class="lecture-skip" href="#main">Skip to lesson content</a>
+    <header class="lecture-header">
+      <div class="lecture-header-inner">
+        <nav class="lecture-breadcrumb" aria-label="Breadcrumb">
+          <a href="../../../curriculum/course-catalog.md">Curriculum</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-320/syllabus.md">CSE-320</a>
+          · Lecture 9
+        </nav>
+        <div class="lecture-title-block">
+          <h1>Lecture 9 — Architecture and security</h1>
+          <p class="lecture-meta">Computer Architecture · Online · Interactive</p>
+        </div>
+      </div>
+    </header>
+
+    <main id="main" class="lecture-main">
+      <nav class="lecture-pager" aria-label="Lecture navigation">
+        <a href="lecture-08.html">← Lecture 8</a>
+        <span class="muted">CSE-320 · L9 / 10</span>
+        <a href="lecture-10.html">Lecture 10 →</a>
+      </nav>
+
+                        <section class="lecture-spine" aria-labelledby="lecture-spine-9">
+        <h2 id="lecture-spine-9">Lecture spine</h2>
+        <p class="lecture-spine-source">
+          Mirrors the expanded outline in
+          <a href="../../../curriculum/courses/CSE-320/lectures.md"><code>CSE-320/lectures.md</code></a>
+          (<strong>Lecture 9</strong> — Architecture and security).
+        </p>
+        <p class="lecture-builds-on">
+          <strong>Builds on:</strong> L2–6 timing/speculation/cache; <code>CSE-240</code> mindset.
+        </p>
+        <h3 class="teachable-lines-heading">Teachable lines (8)</h3>
+        <ol class="teachable-lines">
+          <li>Explain <strong>microarchitectural side channels</strong>: timing observable implies leakage (<code>CSE-360</code>).</li>
+          <li>Teach <strong>Spectre-class</strong> intuition: speculative execution + covert channel—high level (<code>CSE-360</code>).</li>
+          <li>Discuss <strong>cache timing attacks</strong> basics—prime+probe named without lab exploit requirement (<code>CSE-360</code>).</li>
+          <li>Cover <strong>mitigations</strong> landscape: barriers, retpoline, safe speculation costs—performance trade honesty (<code>CSE-240</code>).</li>
+          <li>Address <strong>constant-time programming</strong> limits: compiler/µarch may interfere (<code>CSE-255</code>/<code>070</code>).</li>
+          <li>Responsible discourse: <strong>no live exploit workshops</strong> here—defensive posture (<code>CSE-260</code>).</li>
+          <li>Supply chain: <strong>CPU microcode</strong> updates—patching lifecycle realism (<code>CSE-240</code>).</li>
+          <li>Bridge <code>CSE-360</code> for depth—this lecture awareness + vocabulary only unless course extends.</li>
+        </ol>
+      </section>
+
+      <p class="lead-in">
+        Security conversations often assume “the CPU runs the instructions I wrote.” Lecture 5 showed
+        caches make access <strong>fast sometimes and slow other times</strong>. This lecture asks what
+        can go wrong when someone <em>measures</em> those timings—even if every C-level result still
+        looks correct. We assume only basic C and honesty about side channels; we do
+        <strong>not</strong> assume cryptography coursework or exploit development experience.
+      </p>
+      <p class="lead-in" style="margin-top: -0.5rem">
+        If you have ever used <code>clock()</code> or wall-clock time to benchmark homework programs,
+        you already used timing as an observable. Attackers may probe timing on purpose; defenders try
+        to remove secret-dependent timing differences.
+      </p>
+      <p class="lead-in" style="margin-top: -0.5rem">
+        Read slowly: separate <em>what the ISA says happened</em> from <em>what the silicon did along the
+        way</em>. Security cares about observables—power, electromagnetic fields, timing—not only final
+        register bytes.
+      </p>
+
+      <div id="c-warmup" class="lecture-warmup">
+        <h2>Start here — correctness vs observation</h2>
+        <div class="grounding-box">
+          <h3>Emotional calibration</h3>
+          <p style="margin: 0">
+            The goal is vocabulary and honest caution—not fear. Modern CPUs are not “randomly insecure”;
+            they trade performance for complex microarchitecture, and security research studies when that
+            complexity interacts badly with secrets. You are not expected to memorize CVEs here.
+          </p>
+        </div>
+        <h3>Architectural vs microarchitectural state</h3>
+        <p>
+          <strong>Architectural state</strong> is what the ISA guarantees (register values after
+          retirement, etc.). <strong>Microarchitecture</strong> includes caches, buffers, predictor
+          tables—needed for speed but not always hidden from measurement.
+        </p>
+        <h3>What is a side channel?</h3>
+        <p>
+          If a secret bit changes whether you hit L1 vs miss to DRAM, <strong>elapsed time</strong>
+          becomes an accidental output. Attackers exploit that leakage—students should see it first as
+          “timing depends on invisible machine state.”
+        </p>
+        <h3>Speculation (tiny preview)</h3>
+        <p>
+          CPUs sometimes do work before they know it was allowed—then throw it away for correctness.
+          That discarded work might still disturb caches—a theme for the middle section—without
+          changing final register values yet.
+        </p>
+        <div class="slow-path">
+          <h4>Analogy: guessing on a timed exam</h4>
+          <p>
+            You erase wrong answers before turning in the sheet—your final grade reflects only ink left on
+            the page (architectural state). But erasing still wore pencil lead and maybe smudged neighbors
+            (microarchitectural effects). CPUs “erase” speculative paths while caches remember touches.
+          </p>
+        </div>
+        <div class="glossary" aria-label="Lecture 9 glossary">
+          <h3>Mini-glossary</h3>
+          <dl>
+            <dt>Side channel</dt>
+            <dd>Information leaks through an unintended observables (often timing, power, or noise).</dd>
+            <dt>Microarchitectural state</dt>
+            <dd>Caches, predictors, buffers—can change measured behavior without changing final ISA results.</dd>
+            <dt>Spectre-class intuition</dt>
+            <dd>Transient execution can touch data “logically” discarded but still affect μarch side effects.</dd>
+            <dt>Mitigation (high level)</dt>
+            <dd>Reduce leakage, remove secrets from paths, partition, serialize, update microcode—no one silver bullet.</dd>
+          </dl>
+        </div>
+        <div class="checkpoint" role="region" aria-label="Checkpoint: side channel">
+          <h3>Checkpoint — what leaks?</h3>
+          <p>
+            A microarchitectural side channel often leaks because:
+          </p>
+          <div class="btn-group">
+            <button class="btn" type="button" data-check="l9a" data-choice="wrong">The ISA guarantees are violated (wrong answers on every run)</button>
+            <button class="btn btn-primary" type="button" data-check="l9a" data-choice="right">Hidden state (caches, predictors) affects timing or other observables</button>
+            <button class="btn" type="button" data-check="l9a" data-choice="wrong">The OS changes the page size every instruction</button>
+          </div>
+          <p class="feedback info visible" id="fb-l9a" style="margin-top: 0.75rem">Choose an option.</p>
+        </div>
+        <div class="checkpoint" role="region" aria-label="Checkpoint: speculation">
+          <h3>Checkpoint — speculation and μarch</h3>
+          <p>
+            If a CPU discards wrong-path work for <strong>architectural correctness</strong>, why can
+            security still care?
+          </p>
+          <div class="btn-group">
+            <button class="btn" type="button" data-check="l9b" data-choice="wrong">Because wrong-path work always writes user-visible registers</button>
+            <button class="btn btn-primary" type="button" data-check="l9b" data-choice="right">Because microarchitectural side effects may persist even when architected state is rolled back</button>
+            <button class="btn" type="button" data-check="l9b" data-choice="wrong">Because caches always store kernel bytes in user space</button>
+          </div>
+          <p class="feedback info visible" id="fb-l9b" style="margin-top: 0.75rem">Choose an option.</p>
+        </div>
+      </div>
+
+      <aside class="lecture-outline" aria-labelledby="outline-heading">
+        <h2 id="outline-heading">In this lecture</h2>
+        <ol>
+          <li><a href="#c-warmup">Start here — observation, checkpoints</a></li>
+          <li><a href="#c-cacheside">Cache timing intuition</a></li>
+          <li><a href="#c-specsec">Speculation risk (concept)</a></li>
+          <li><a href="#c-miti">Mitigations mindset</a></li>
+          <li><a href="#w320-l9">Worked speculation sketch</a></li>
+          <li><a href="#c-myths">Common misconceptions</a></li>
+          <li><a href="#c-recap">Recap</a></li>
+        </ol>
+      </aside>
+
+      <section id="c-cacheside" class="concept-section">
+        <h2>2. Cache timing side channel (toy)</h2>
+        <p>
+          Hits are faster than misses—if an attacker’s access pattern depends on a secret, timing can
+          leak bits. This simulator compares access time when the line is hot vs cold.
+        </p>
+        <p>
+          Picture two C loops that perform the same arithmetic result but touch different amounts of
+          memory: one stays in a tiny buffer (always hits L1); one thrashes a huge array (many misses).
+          Your <code>clock()</code> timing difference is legitimate optimization feedback—and also the
+          basic phenomenon attackers exploit, dressed up for secrets.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 118" role="img" aria-labelledby="l9-cache-title">
+            <title id="l9-cache-title">Cache hit versus miss latency difference as timing signal</title>
+            <desc>Two bars comparing short hit cycles and long miss cycles.</desc>
+            <rect x="80" y="44" width="120" height="28" rx="4" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="260" y="44" width="220" height="28" rx="4" fill="var(--color-bg)" stroke="var(--color-border)" stroke-width="1.5" />
+            <g class="diagram-labels">
+              <text x="140" y="28" fill="var(--color-text-muted)" font-size="11">Hit (fast)</text>
+              <text x="140" y="62" text-anchor="middle" fill="var(--color-text)" font-size="11">few cycles</text>
+              <text x="380" y="28" fill="var(--color-text-muted)" font-size="11">Miss (slow)</text>
+              <text x="370" y="62" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">many cycles (DRAM)</text>
+              <text x="260" y="98" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">Secret-dependent hit/miss ⇒ secret-dependent elapsed time</text>
+            </g>
+          </svg>
+          <figcaption>
+            Same logical result can take different times—timing becomes an observable channel.
+          </figcaption>
+        </figure>
+        <div class="slow-path">
+          <h4>How to read the probe toy</h4>
+          <p>
+            Warm brings the simulated line close—fewer cycles—cold pretends eviction or conflict. Toggle
+            deliberately; imagine plotting thousands of probes—tiny timing differences aggregate into
+            classifier confidence for attackers (not simulated here).
+          </p>
+        </div>
+        <div class="interactive-card" role="region" aria-labelledby="side-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="side-title">Probe latency simulator</h3>
+            <span class="interactive-badge">Buttons</span>
+          </div>
+          <div class="btn-group">
+            <button type="button" class="btn btn-primary" id="btn-warm">Warm line (bring into cache)</button>
+            <button type="button" class="btn" id="btn-cold">Evict line (cold)</button>
+          </div>
+          <div class="metric-grid" style="margin-top: 1rem">
+            <div>
+              <div class="metric-label">Simulated access cycles</div>
+              <div class="metric-big" id="lat-out">120</div>
+            </div>
+          </div>
+          <p class="interactive-hint" id="side-note" aria-live="polite"></p>
+        </div>
+      </section>
+
+      <section id="c-specsec" class="concept-section">
+        <h2>3. Speculative execution risk</h2>
+        <p>
+          Wrong-path loads may affect caches before retirement; combine with covert channels → real
+          attacks (details in secure architecture / `CSE-360`).
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 138" role="img" aria-labelledby="l9-spec-title">
+            <title id="l9-spec-title">Architectural rollback versus microarchitectural side effects</title>
+            <desc>Registers rolled back while cache state may differ after speculative access.</desc>
+            <rect x="40" y="36" width="180" height="72" rx="10" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="300" y="36" width="180" height="72" rx="10" fill="var(--color-bg)" stroke="var(--color-border)" stroke-width="1.5" />
+            <g class="diagram-labels">
+              <text x="130" y="60" text-anchor="middle" fill="var(--color-text)" font-size="13">Architectural state</text>
+              <text x="130" y="82" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">regs · retired ops ✓ rollback</text>
+              <text x="390" y="60" text-anchor="middle" fill="var(--color-text)" font-size="13">Microarchitecture</text>
+              <text x="390" y="82" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">caches · buffers may retain traces</text>
+            </g>
+          </svg>
+          <figcaption>
+            Correctness restores registers; speculative loads may still disturb caches observable later.
+          </figcaption>
+        </figure>
+        <div class="slow-path">
+          <h4>Why fences appear in crypto code</h4>
+          <p>
+            Cryptographers cannot rely on “the CPU will probably not speculate past this branch.” They add
+            barriers or rewrite code so secret-dependent pointers never influence speculative loads—forcing
+            serialization costs trading speed for leakage reduction.
+          </p>
+        </div>
+        <div class="interactive-card" role="region">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title">Barrier / fence intuition</h3>
+            <span class="interactive-badge">Toggle</span>
+          </div>
+          <div class="btn-group">
+            <button type="button" class="btn" id="fence-off" aria-pressed="true">Speculation unconstrained (unsafe secret path)</button>
+            <button type="button" class="btn btn-primary" id="fence-on" aria-pressed="false">Serialization / fence before dependent load</button>
+          </div>
+          <p class="interactive-hint" id="fence-msg" style="margin-top: 1rem"></p>
+        </div>
+      </section>
+
+      <section id="c-miti" class="concept-section">
+        <h2>4. Mitigations (overview)</h2>
+        <p>
+          Site isolation, constant-time crypto patterns, microcode updates, cache partitioning
+          (concept)—each shifts the attack surface or noise-to-signal ratio.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 118" role="img" aria-labelledby="l9-miti-title">
+            <title id="l9-miti-title">Layered defenses against side-channel leakage</title>
+            <desc>Stack of hardware firmware software browser layers.</desc>
+            <rect x="120" y="28" width="280" height="26" rx="6" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="120" y="58" width="280" height="26" rx="6" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="120" y="88" width="280" height="26" rx="6" fill="var(--color-bg)" stroke="var(--color-border)" stroke-width="1.2" />
+            <g class="diagram-labels">
+              <text x="260" y="46" text-anchor="middle" fill="var(--color-text)" font-size="12">Hardware / microcode</text>
+              <text x="260" y="76" text-anchor="middle" fill="var(--color-text)" font-size="12">OS + runtime</text>
+              <text x="260" y="106" text-anchor="middle" fill="var(--color-text-muted)" font-size="12">Compiler + app crypto patterns</text>
+            </g>
+          </svg>
+          <figcaption>
+            Mitigations combine limits on speculation, partitioning, constant-time code, and updates—no single layer suffices.
+          </figcaption>
+        </figure>
+        <div class="slow-path">
+          <h4>No silver bullet mental model</h4>
+          <p>
+            Browser vendors combine process boundaries (reduce what leaks across tabs), crypto discipline
+            (remove secret-dependent branches), hardware updates (change speculation rules), and sometimes
+            performance regressions users tolerate temporarily. Expect layered defenses, not one checkbox.
+          </p>
+        </div>
+      </section>
+
+      <section id="w320-l9" class="concept-section" aria-labelledby="w320-l9-h">
+        <h2 id="w320-l9-h">5. Worked example — speculative execution sketched with RV control flow</h2>
+        <p>
+          Spectre-class issues tie <strong>mispredicted direction</strong> to <strong>observable μstate</strong>. At ISA
+          level you still only write assembly like below—the dangerous part is what executes transiently before rollback.
+        </p>
+        <pre class="asm-listing">    bnez a0, victim    <span class="cmt"># predictor may steer fetch incorrectly…</span>
+    fence.i             <span class="cmt"># not universal mitigation — illustration only</span>
+victim:
+    lw   t0, 0(a1)      <span class="cmt"># … speculative load may touch “wrong” cache lines before squash</span></pre>
+        <table class="exec-trace">
+          <thead>
+            <tr>
+              <th scope="col">Architectural vs μarch</th>
+              <th scope="col">Takeaway</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Registers/memory at retire</td>
+              <td>Must match ISA contract—mis-speculated paths roll back visible state.</td>
+            </tr>
+            <tr>
+              <td>Caches / predictors</td>
+              <td>May retain fingerprints unless flushed/partitioned—timing attacks exploit this gap.</td>
+            </tr>
+          </tbody>
+        </table>
+        <p style="font-size: 0.9rem; color: var(--color-text-muted)">
+          Real patches combine microcode, compiler flags, retpolines, site isolation—far beyond one snippet.
+        </p>
+      </section>
+
+      <section id="c-myths" class="concept-section" aria-labelledby="h-m9">
+        <h2 id="h-m9">6. Common misconceptions</h2>
+        <p style="color: var(--color-text-muted); margin-bottom: 1rem">
+          Side-channel courses can feel alarmist—remember engineers ship mitigations continuously; your job
+          here is conceptual hygiene, not memorizing attack recipes.
+        </p>
+        <div class="misconception-box" style="margin-top: 0">
+          <h3>“If my program’s output is correct, there is no security risk.”</h3>
+          <p>
+            Side channels leak through <strong>how long</strong> work took or other physical
+            observables—not through the final printed result alone.
+          </p>
+          <p>
+            Constant-time comparisons exist precisely because bitwise-equal outputs still leak when one path
+            exits early on mismatch.
+          </p>
+        </div>
+        <div class="misconception-box">
+          <h3>“Flushing caches fixes all timing attacks.”</h3>
+          <p>
+            It can help in some lab settings; real threats combine many channels and adversary models.
+          </p>
+          <p>
+            Power analysis, contention on shared buses, hyperthread sharing, and branch predictor state also
+            carry signal—flush only addresses one observable.
+          </p>
+        </div>
+        <div class="misconception-box">
+          <h3>“This toy fence button is a product security guarantee.”</h3>
+          <p>
+            It explains a <strong>concept</strong>; real mitigations are specific to microarchitectures
+            and threat models.
+          </p>
+          <p>
+            Shipping software still requires pairing hardware updates with compiler flags, runtime toggles,
+            and protocol choices—none appear in this simplified UI.
+          </p>
+        </div>
+      </section>
+
+      <section id="c-recap" class="lecture-recap" aria-labelledby="h-r9">
+        <h2 id="h-r9">7. Recap</h2>
+        <p style="margin: 0 0 0.75rem; font-size: 0.95rem; color: var(--color-text-muted)">
+          Teach-back: narrate architectural rollback vs lingering cache fingerprints using the exam
+          analogy—swap “grade” for “committed registers.”
+        </p>
+        <ul>
+          <li>How <strong>architectural vs microarchitectural</strong> state differ for security reasoning.</li>
+          <li>Why <strong>cache timing</strong> can form a channel even when values “look” right.</li>
+          <li>Why <strong>speculation + μarch state</strong> motivated real-world mitigations (high level).</li>
+          <li>Why mitigations stack across browsers, crypto code, firmware, and hardware rather than singly.</li>
+        </ul>
+        <p style="margin: 1rem 0 0; font-size: 0.9rem; color: var(--color-text-muted)">
+          Next: <a href="lecture-10.html">Lecture 10</a> (co-design and ownership).
+        </p>
+      </section>
+
+      <nav class="lecture-pager" aria-label="Lecture navigation bottom">
+        <a href="lecture-08.html">← Lecture 8</a>
+        <span class="muted">Lecture 9</span>
+        <a href="lecture-10.html">Lecture 10 →</a>
+      </nav>
+
+      <footer class="lecture-footer">
+        <p>
+          <a href="../../../curriculum/courses/CSE-320/syllabus.md">Syllabus</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-320/lectures.md">Topic list</a>
+        </p>
+      </footer>
+    </main>
+
+    <script>
+      (function () {
+        function wireCheckpoint(id, correctText, wrongText) {
+          var fb = document.getElementById("fb-" + id);
+          if (!fb) return;
+          document.querySelectorAll('[data-check="' + id + '"]').forEach(function (b) {
+            b.addEventListener("click", function () {
+              var ok = b.getAttribute("data-choice") === "right";
+              fb.className = "feedback " + (ok ? "success" : "info") + " visible";
+              fb.textContent = ok ? correctText : wrongText;
+            });
+          });
+        }
+        wireCheckpoint(
+          "l9a",
+          "Right: the ISA result can be “correct” while timing reveals something about prior machine state (hits vs misses, etc.).",
+          "Not quite: correctness of outputs doesn’t close all channels."
+        );
+        wireCheckpoint(
+          "l9b",
+          "Right: even discarded execution can move μarch state (e.g., cache lines) before roll-back; that is the class of worry.",
+          "Not quite: think transient microarchitectural side effects, not the final register file alone."
+        );
+
+        var warm = false;
+        var latEl = document.getElementById("lat-out");
+        var note = document.getElementById("side-note");
+
+        function flash() {
+          var hit = warm;
+          var cycles = hit ? 4 + Math.floor(Math.random() * 3) : 180 + Math.floor(Math.random() * 40);
+          latEl.textContent = String(cycles);
+          note.innerHTML =
+            hit
+              ? "Low latency → likely <strong>L1/L2 hit</strong> (toy)."
+              : "High latency → likely <strong>miss</strong> / cold line (toy).";
+        }
+
+        document.getElementById("btn-warm").addEventListener("click", function () {
+          warm = true;
+          flash();
+        });
+        document.getElementById("btn-cold").addEventListener("click", function () {
+          warm = false;
+          flash();
+        });
+
+        function fenceMsg(on) {
+          document.getElementById("fence-msg").innerHTML = on
+            ? "<strong>Fencing / blocking loads</strong> prevents speculative dependent accesses from affecting observable microarchitectural state before checks—often at a performance cost."
+            : "Without ordering, μarch may expose <strong>transient</strong> effects even when the architectural result is rolled back.";
+          document.getElementById("fence-on").setAttribute("aria-pressed", on ? "true" : "false");
+          document.getElementById("fence-off").setAttribute("aria-pressed", on ? "false" : "true");
+          document.getElementById("fence-on").classList.toggle("btn-primary", on);
+          document.getElementById("fence-off").classList.toggle("btn-primary", !on);
+        }
+        document.getElementById("fence-on").addEventListener("click", function () {
+          fenceMsg(true);
+        });
+        document.getElementById("fence-off").addEventListener("click", function () {
+          fenceMsg(false);
+        });
+        fenceMsg(false);
+      })();
+    </script>
+  </body>
+</html>

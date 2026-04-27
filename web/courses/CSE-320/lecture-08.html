@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CSE-320 · Lecture 8 · Power and efficiency</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../../styles/course-lecture.css" />
+    <style>
+      :root {
+        --lecture-accent: #6ee7b7;
+      }
+    </style>
+  </head>
+  <body>
+    <a class="lecture-skip" href="#main">Skip to lesson content</a>
+    <header class="lecture-header">
+      <div class="lecture-header-inner">
+        <nav class="lecture-breadcrumb" aria-label="Breadcrumb">
+          <a href="../../../curriculum/course-catalog.md">Curriculum</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-320/syllabus.md">CSE-320</a>
+          · Lecture 8
+        </nav>
+        <div class="lecture-title-block">
+          <h1>Lecture 8 — Power and efficiency</h1>
+          <p class="lecture-meta">Computer Architecture · Online · Interactive</p>
+        </div>
+      </div>
+    </header>
+
+    <main id="main" class="lecture-main">
+      <nav class="lecture-pager" aria-label="Lecture navigation">
+        <a href="lecture-07.html">← Lecture 7</a>
+        <span class="muted">CSE-320 · L8 / 10</span>
+        <a href="lecture-09.html">Lecture 9 →</a>
+      </nav>
+
+                        <section class="lecture-spine" aria-labelledby="lecture-spine-8">
+        <h2 id="lecture-spine-8">Lecture spine</h2>
+        <p class="lecture-spine-source">
+          Mirrors the expanded outline in
+          <a href="../../../curriculum/courses/CSE-320/lectures.md"><code>CSE-320/lectures.md</code></a>
+          (<strong>Lecture 8</strong> — Power and efficiency).
+        </p>
+        <p class="lecture-builds-on">
+          <strong>Builds on:</strong> L4–7 performance concepts; physical limits narrative.
+        </p>
+        <h3 class="teachable-lines-heading">Teachable lines (8)</h3>
+        <ol class="teachable-lines">
+          <li>Explain <strong>dynamic vs static power</strong> components—voltage squared term intuition (<code>CSE-090</code>).</li>
+          <li>Teach <strong>DVFS</strong> behavior: race-to-halt vs long idle—policy interacts with OS (<code>CSE-210</code>).</li>
+          <li>Discuss <strong>power walls</strong> ending naive frequency scaling—motivate specialization (<code>CSE-090</code>).</li>
+          <li>Introduce <strong>perf/W</strong> metric—datacenter + mobile relevance (<code>CSE-340</code> pointer).</li>
+          <li>Thermal constraints: <strong>throttling</strong> visible as perf cliffs—measurement awareness (<code>CSE-090</code>).</li>
+          <li>Ethics: <strong>energy proportionality</strong>—idle power matters societally (<code>CSE-260</code>).</li>
+          <li>Sustainability framing: <strong>embodied carbon</strong> vs operational—full lifecycle honesty (<code>CSE-260</code>).</li>
+          <li>Bridge hardware specialization: accelerators preview—future electives pointer.</li>
+        </ol>
+      </section>
+
+      <p class="lead-in">
+        Chips consume <strong>power</strong> (energy per second) when transistors switch. Your laptop
+        battery draining, a phone heating up, or a datacenter cooling bill—all connect back to how much
+        switching happens and at what voltage/frequency. This lecture uses the cartoon model
+        <strong>dynamic power ∝ CV²f</strong> before sliders—no semiconductor physics or circuit analysis
+        prerequisites.
+      </p>
+      <p class="lead-in" style="margin-top: -0.5rem">
+        We assume comfort with scientific notation and rates (watts vs joules) at a high-school science
+        level. We do <strong>not</strong> assume thermodynamics coursework or SPICE simulation.
+      </p>
+      <p class="lead-in" style="margin-top: -0.5rem">
+        Power lectures tempt students to memorize <code>CV²f</code> and stop thinking. Move each slider in
+        the DVFS sandbox individually, predict direction, then check—make the cartoon formula muscle
+        memory, not trivia.
+      </p>
+
+      <div id="c-warmup" class="lecture-warmup">
+        <h2>Start here — energy, power, switching</h2>
+        <div class="grounding-box">
+          <h3>Why a C programmer should care</h3>
+          <p style="margin: 0">
+            Your program’s energy cost is not only “how many instructions” but how often the machine
+            must run hot and fast to meet deadlines. Later courses optimize code; here we only build
+            vocabulary for why “run at max turbo forever” is not physically sustainable on mobile or
+            dense servers.
+          </p>
+        </div>
+        <h3>Energy vs power</h3>
+        <p>
+          <strong>Energy</strong> is “how much juice a task consumed” (Joules). <strong>Power</strong>
+          is the rate (Watts). A fixed task might use fewer Joules if it finishes faster—or more if it
+          runs hotter; design is full of trade-offs.
+        </p>
+        <h3>Dynamic power intuition</h3>
+        <p>
+          Charging/discharging tiny wires and gates costs energy proportional to capacitance and how
+          often we switch (frequency), with a strong dependence on voltage squared—hence people quote
+          <strong>CV²f</strong> as a cartoon-level rule for building intuition—not a chip design signoff.
+        </p>
+        <h3>DVFS in plain terms</h3>
+        <p>
+          Running at lower voltage/frequency usually saves power—sometimes improving
+          energy-efficiency—until performance becomes unacceptable (“power wall,” thermal limits).
+        </p>
+        <div class="slow-path">
+          <h4>Energy accounting without integrals</h4>
+          <p>
+            Power × time ≈ energy for a stretch where power is roughly flat. A laptop task finishing in 2
+            seconds at 15 W uses about 30 J—compare to the same task at 15 W for 10 seconds (~150 J). DVFS
+            moves those points by trading seconds against watts; optimal energy is not always “slowest
+            mode” because leakage and background tasks exist (we glance past leakage here on purpose).
+          </p>
+        </div>
+        <div class="glossary" aria-label="Lecture 8 glossary">
+          <h3>Mini-glossary</h3>
+          <dl>
+            <dt>Dynamic power (cartoon)</dt>
+            <dd>Power from switching: often sketched as proportional to C·V²·f.</dd>
+            <dt>DVFS</dt>
+            <dd>Dynamic voltage and frequency scaling—trade speed for energy and thermals.</dd>
+            <dt>Energy vs power</dt>
+            <dd>Power is watts; energy is power integrated over time (joules for a job).</dd>
+            <dt>Static / leakage (not emphasized here)</dt>
+            <dd>Transistors draw current even when not switching; real designs account for it.</dd>
+          </dl>
+        </div>
+        <div class="checkpoint" role="region" aria-label="Checkpoint: V squared">
+          <h3>Checkpoint — CV²f</h3>
+          <p>
+            In the classic cartoon, if you <strong>halve voltage</strong> and keep C and f fixed, relative dynamic power about:
+          </p>
+          <div class="btn-group">
+            <button class="btn" type="button" data-check="l8a" data-choice="wrong">Halves (×1/2)</button>
+            <button class="btn btn-primary" type="button" data-check="l8a" data-choice="right">Quarters (×1/4), because of V²</button>
+            <button class="btn" type="button" data-check="l8a" data-choice="wrong">Unchanged (only f matters)</button>
+          </div>
+          <p class="feedback info visible" id="fb-l8a" style="margin-top: 0.75rem">Choose an option.</p>
+        </div>
+        <div class="checkpoint" role="region" aria-label="Checkpoint: job energy">
+          <h3>Checkpoint — energy for a fixed job</h3>
+          <p>
+            Two operating points use the <strong>same</strong> energy per second (power), but A finishes the job in
+            <strong>half the wall-clock time</strong> of B. Which used <strong>less total energy</strong> for the job (roughly)?
+          </p>
+          <div class="btn-group">
+            <button class="btn" type="button" data-check="l8b" data-choice="wrong">B (slower is always more efficient)</button>
+            <button class="btn btn-primary" type="button" data-check="l8b" data-choice="right">A (half the time at same power ≈ half the energy)</button>
+            <button class="btn" type="button" data-check="l8b" data-choice="wrong">They are equal because power is equal</button>
+          </div>
+          <p class="feedback info visible" id="fb-l8b" style="margin-top: 0.75rem">Choose an option.</p>
+        </div>
+      </div>
+
+      <aside class="lecture-outline" aria-labelledby="outline-heading">
+        <h2 id="outline-heading">In this lecture</h2>
+        <ol>
+          <li><a href="#c-warmup">Start here — power, energy, CV², checkpoints</a></li>
+          <li><a href="#c-dvfs">DVFS knobs (toy)</a></li>
+          <li><a href="#c-perfwatt">Performance per watt</a></li>
+          <li><a href="#c-wall">Power wall intuition</a></li>
+          <li><a href="#w320-l8">Worked spin vs wfi</a></li>
+          <li><a href="#c-myths">Common misconceptions</a></li>
+          <li><a href="#c-recap">Recap</a></li>
+        </ol>
+      </aside>
+
+      <section id="c-dvfs" class="concept-section">
+        <h2>2. Dynamic voltage and frequency scaling</h2>
+        <p>
+          Lower voltage often enables lower sustainable frequency—or the reverse when boosting “turbo.”
+          The sandbox below is <strong>qualitative</strong>: explore how relative power swings with
+          voltage and frequency—match the curve shape to your intuition first.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 132" role="img" aria-labelledby="l8-dvfs-title">
+            <title id="l8-dvfs-title">Dynamic power proportional to capacitance voltage squared and frequency</title>
+            <desc>Formula CV squared f illustrated as three connected factors multiplying.</desc>
+            <rect x="40" y="44" width="100" height="48" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="178" y="38" width="92" height="56" rx="8" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <rect x="308" y="44" width="100" height="48" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <g class="diagram-labels">
+              <text x="90" y="72" text-anchor="middle" fill="var(--color-text)" font-size="14">C</text>
+              <text x="155" y="72" fill="var(--lecture-accent)" font-size="18">×</text>
+              <text x="224" y="66" text-anchor="middle" fill="var(--color-text)" font-size="14">V²</text>
+              <text x="224" y="82" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">strong effect</text>
+              <text x="285" y="72" fill="var(--lecture-accent)" font-size="18">×</text>
+              <text x="358" y="72" text-anchor="middle" fill="var(--color-text)" font-size="14">f</text>
+              <text x="428" y="72" fill="var(--lecture-accent)" font-size="18">→</text>
+              <text x="472" y="72" text-anchor="middle" fill="var(--color-text-muted)" font-size="12">P_dyn</text>
+            </g>
+          </svg>
+          <figcaption>
+            Cartoons for intuition: lowering voltage saves power quadratically; frequency scales switching rate linearly.
+          </figcaption>
+        </figure>
+        <div class="slow-path">
+          <h4>How to explore the playground methodically</h4>
+          <p>
+            Step A: fix voltage + frequency, sweep capacitance—power scales linearly (more switching
+            activity). Step B: fix capacitance + frequency, sweep voltage—watch the V² term explode or
+            shrink. Step C: fix capacitance + voltage, sweep frequency—linear term effect. Narrate each
+            move out loud.
+          </p>
+        </div>
+        <div class="interactive-card" role="region" aria-labelledby="dvfs-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="dvfs-title">CV²f playground (relative)</h3>
+            <span class="interactive-badge">Sliders</span>
+          </div>
+          <div class="slider-row">
+            <label for="cap">
+              Effective switching capacitance proxy (relative)
+              <span class="value-pill" id="cap-out">1.00</span>
+            </label>
+            <input type="range" id="cap" min="0.6" max="1.5" step="0.05" value="1" />
+          </div>
+          <div class="slider-row">
+            <label for="volt">
+              Voltage (relative)
+              <span class="value-pill" id="volt-out">1.00</span>
+            </label>
+            <input type="range" id="volt" min="0.65" max="1.15" step="0.02" value="1" />
+          </div>
+          <div class="slider-row">
+            <label for="freq">
+              Frequency (relative GHz)
+              <span class="value-pill" id="freq-out">1.00</span>
+            </label>
+            <input type="range" id="freq" min="0.5" max="1.4" step="0.05" value="1" />
+          </div>
+          <div class="metric-grid">
+            <div>
+              <div class="metric-label">Relative dynamic power</div>
+              <div class="metric-big" id="pow-out">1.00</div>
+            </div>
+            <div>
+              <div class="metric-label">Relative “work rate”</div>
+              <div class="metric-big" id="work-out">1.00</div>
+            </div>
+          </div>
+          <div class="formula-live" id="pow-formula" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <section id="c-perfwatt" class="concept-section">
+        <h2>3. Performance per watt</h2>
+        <p>
+          Useful throughput per joule matters for datacenters and mobile. Compare two operating
+          points with the ratio below (still toy-normalized).
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 130" role="img" aria-labelledby="l8-perfw-title">
+            <title id="l8-perfw-title">Performance per watt as slope on energy versus work chart</title>
+            <desc>Axes for energy and useful work; steeper slope from origin means better efficiency.</desc>
+            <line x1="60" y1="100" x2="440" y2="100" stroke="var(--color-border)" stroke-width="1.5" />
+            <line x1="60" y1="100" x2="60" y2="28" stroke="var(--color-border)" stroke-width="1.5" />
+            <line x1="60" y1="100" x2="380" y2="38" stroke="var(--color-text-muted)" stroke-width="1.5" stroke-dasharray="6 4" />
+            <line x1="60" y1="100" x2="300" y2="44" stroke="var(--lecture-accent)" stroke-width="2.5" />
+            <g class="diagram-labels">
+              <text x="250" y="118" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">Useful work completed</text>
+              <text x="22" y="64" fill="var(--color-text-muted)" font-size="11" transform="rotate(-90 22 64)">Energy (J)</text>
+              <text x="392" y="34" fill="var(--color-text-muted)" font-size="10">Design A</text>
+              <text x="312" y="38" fill="var(--lecture-accent)" font-size="10">Design B (better perf/W)</text>
+            </g>
+          </svg>
+          <figcaption>
+            Better perf/W means more completed work per joule—compare operating points at equal latency targets.
+          </figcaption>
+        </figure>
+        <div class="slow-path">
+          <h4>Perf/W is not “green feelings”—it is a design objective</h4>
+          <p>
+            Datacenters pay for megawatts; phones pay for battery milliamp-hours. Engineers maximize useful
+            ops delivered per joule subject to latency SLOs—sometimes that means slower, wider cores;
+            sometimes faster bursts with aggressive sleep states (not modeled here).
+          </p>
+        </div>
+        <div class="interactive-card" role="region">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title">Perf/W ratio</h3>
+            <span class="interactive-badge">Live</span>
+          </div>
+          <p class="interactive-hint" id="eff-hint" aria-live="polite"></p>
+        </div>
+      </section>
+
+      <section id="c-wall" class="concept-section">
+        <h2>4. Power wall</h2>
+        <p>
+          Raising clock frequency often increases performance until voltage scaling and cooling stop; then
+          architects add cores, SIMD, and specialization instead of “free” frequency.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 124" role="img" aria-labelledby="l8-wall-title">
+            <title id="l8-wall-title">Diminishing returns from raising clock frequency alone</title>
+            <desc>Curve showing performance versus frequency leveling off as power and thermals dominate.</desc>
+            <line x1="48" y1="92" x2="460" y2="92" stroke="var(--color-border)" stroke-width="1.5" />
+            <line x1="48" y1="92" x2="48" y2="28" stroke="var(--color-border)" stroke-width="1.5" />
+            <path d="M 48 88 Q 180 70 280 52 T 440 36" fill="none" stroke="var(--lecture-accent)" stroke-width="2.5" />
+            <path d="M 48 88 Q 200 82 380 78 T 440 76" fill="none" stroke="var(--color-text-muted)" stroke-width="2" stroke-dasharray="5 4" />
+            <g class="diagram-labels">
+              <text x="380" y="44" fill="var(--lecture-accent)" font-size="11">Perf gain</text>
+              <text x="340" y="84" fill="var(--color-text-muted)" font-size="10">Power / thermals</text>
+              <text x="260" y="112" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">Past a point, GHz buys little perf but plenty of heat — architects add width &amp; cores</text>
+            </g>
+          </svg>
+          <figcaption>
+            The “power wall” is the combo of voltage, cooling, and leakage—frequency cannot scale alone forever.
+          </figcaption>
+        </figure>
+        <div class="slow-path">
+          <h4>Historical intuition (no timeline memorization)</h4>
+          <p>
+            Decades ago, raising clock speed often gave “free” application speedups. Physics eventually
+            demanded diminishing returns—heat density, voltage floors, wire delay. Modern scaling invests
+            transistors into parallelism and specialized units rather than ever-higher GHz alone.
+          </p>
+        </div>
+      </section>
+
+      <section id="w320-l8" class="concept-section" aria-labelledby="w320-l8-h">
+        <h2 id="w320-l8-h">5. Worked example — RISC-V power hints: <code>wfi</code> vs a busy spin</h2>
+        <p>
+          Power-aware software sometimes asks the core to <strong>wait cheaply</strong> until an interrupt instead of
+          burning cycles polling. RISC-V defines <code>wfi</code> (wait for interrupt) as a privilege-level idiom; the
+          exact energy story is μarch- and platform-specific.
+        </p>
+        <pre class="asm-listing">spin:                     <span class="cmt"># tight poll — high dynamic power, max clock if turbo allows</span>
+    lw   t0, STATUS(s0)
+    beqz t0, spin
+
+    <span class="cmt"># vs kernel / firmware path (pseudocode shape):</span>
+wfi                        <span class="cmt"># quiesce until next IRQ — OS schedules when to use this</span></pre>
+        <table class="exec-trace">
+          <thead>
+            <tr>
+              <th scope="col">Style</th>
+              <th scope="col">Energy intuition</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Tight <code>lw</code>/<code>beq</code> loop</td>
+              <td>Keeps frontend+backend hot; <code>CV²f</code> active every cycle; bad for phone battery.</td>
+            </tr>
+            <tr>
+              <td>Event-driven / interrupt wake</td>
+              <td>Shifts time to lower-power states; latency vs energy trade is policy (OS + hardware).</td>
+            </tr>
+          </tbody>
+        </table>
+        <p style="font-size: 0.9rem; color: var(--color-text-muted)">
+          In user space you rarely emit <code>wfi</code>—you block in the kernel; the ISA story still links power lectures
+          to <em>how</em> idle is implemented.
+        </p>
+      </section>
+
+      <section id="c-myths" class="concept-section" aria-labelledby="h-m8">
+        <h2 id="h-m8">6. Common misconceptions</h2>
+        <p style="color: var(--color-text-muted); margin-bottom: 1rem">
+          Power math is simple enough to trick you—always attach numbers to scenarios (mobile vs server,
+          burst vs sustained).
+        </p>
+        <div class="misconception-box" style="margin-top: 0">
+          <h3>“Lower frequency always means lower total energy for the same work.”</h3>
+          <p>
+            It can—but only if the job’s time, leakage, and system overhead behave nicely; memory-bound
+            work may not follow simple rules.
+          </p>
+          <p>
+            Running slower can lengthen execution enough that background drains dominate—phones still lose
+            battery overnight even idling because leakage exists.
+          </p>
+        </div>
+        <div class="misconception-box">
+          <h3>“CV²f is everything on a real chip signoff.”</h3>
+          <p>
+            It is a <strong>first lecture</strong> mental model; thermal design, process, and leakage
+            dominate many product constraints.
+          </p>
+          <p>
+            Short-circuit current, clock gating effectiveness, and packaging thermals change outcomes at
+            least as much as textbook switching equations.
+          </p>
+        </div>
+        <div class="misconception-box">
+          <h3>“Max turbo frequency is the speed you always get.”</h3>
+          <p>
+            Sustained clocks depend on cooling, TDP, and workload mix—laptops vs servers differ
+            a lot.
+          </p>
+          <p>
+            Thermal throttling is normal under combined CPU+GPU stress—advertised turbo is an upper bound,
+            not a promise for arbitrary minutes-long workloads.
+          </p>
+        </div>
+      </section>
+
+      <section id="c-recap" class="lecture-recap" aria-labelledby="h-r8">
+        <h2 id="h-r8">7. Recap</h2>
+        <p style="margin: 0 0 0.75rem; font-size: 0.95rem; color: var(--color-text-muted)">
+          Quiz yourself: explain DVFS to a friend using only battery life and fan noise—no equations. Then
+          layer <code>CV²f</code> back in.
+        </p>
+        <ul>
+          <li>Intuition for <strong>dynamic power</strong> scaling with C, V², and f.</li>
+          <li>How <strong>DVFS</strong> trades <strong>speed</strong> against <strong>power and energy</strong>.</li>
+          <li>Why “just raise frequency” runs into a <strong>power / thermal / voltage</strong> story.</li>
+          <li>How perf/watt reasoning differs from raw perf or raw watts alone.</li>
+        </ul>
+        <p style="margin: 1rem 0 0; font-size: 0.9rem; color: var(--color-text-muted)">
+          Next: <a href="lecture-09.html">Lecture 9</a> (architecture and security).
+        </p>
+      </section>
+
+      <nav class="lecture-pager" aria-label="Lecture navigation bottom">
+        <a href="lecture-07.html">← Lecture 7</a>
+        <span class="muted">Lecture 8</span>
+        <a href="lecture-09.html">Lecture 9 →</a>
+      </nav>
+
+      <footer class="lecture-footer">
+        <p>
+          <a href="../../../curriculum/courses/CSE-320/syllabus.md">Syllabus</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-320/lectures.md">Topic list</a>
+        </p>
+      </footer>
+    </main>
+
+    <script>
+      (function () {
+        function wireCheckpoint(id, correctText, wrongText) {
+          var fb = document.getElementById("fb-" + id);
+          if (!fb) return;
+          document.querySelectorAll('[data-check="' + id + '"]').forEach(function (b) {
+            b.addEventListener("click", function () {
+              var ok = b.getAttribute("data-choice") === "right";
+              fb.className = "feedback " + (ok ? "success" : "info") + " visible";
+              fb.textContent = ok ? correctText : wrongText;
+            });
+          });
+        }
+        wireCheckpoint(
+          "l8a",
+          "Right: V appears squared in the cartoon—so halving V (other things fixed) cuts power to about one quarter.",
+          "Not quite: re-check the V² term."
+        );
+        wireCheckpoint(
+          "l8b",
+          "Right: same watts × half the time ≈ half the joules for the same job, in this toy (ignoring other system effects).",
+          "Not quite: integrate power over the shorter runtime."
+        );
+
+        function updPow() {
+          var C = parseFloat(document.getElementById("cap").value, 10);
+          var V = parseFloat(document.getElementById("volt").value, 10);
+          var f = parseFloat(document.getElementById("freq").value, 10);
+          document.getElementById("cap-out").textContent = C.toFixed(2);
+          document.getElementById("volt-out").textContent = V.toFixed(2);
+          document.getElementById("freq-out").textContent = f.toFixed(2);
+          var P = C * V * V * f;
+          var W = f;
+          document.getElementById("pow-out").textContent = P.toFixed(3);
+          document.getElementById("work-out").textContent = W.toFixed(3);
+          document.getElementById("pow-formula").innerHTML =
+            "P<sub>dyn</sub> ∝ <span class=\"hl\">C</span> · <span class=\"hl\">V²</span> · <span class=\"hl\">f</span> → relative P = " +
+            P.toFixed(3);
+          document.getElementById("eff-hint").innerHTML =
+            "Perf/W ∝ work rate / power ≈ <strong>" +
+            (W / P).toFixed(3) +
+            "</strong> (higher is better in this toy). Lower V often wins perf/W until memory-bound.";
+        }
+        ["cap", "volt", "freq"].forEach(function (id) {
+          document.getElementById(id).addEventListener("input", updPow);
+        });
+        updPow();
+      })();
+    </script>
+  </body>
+</html>

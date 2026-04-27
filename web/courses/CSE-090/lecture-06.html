@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CSE-090 · Lecture 6 · Pipelining (intro)</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700&family=JetBrains+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../../styles/course-lecture.css" />
+    <style>
+      :root {
+        --lecture-accent: #fbbf24;
+      }
+    </style>
+  </head>
+  <body>
+    <a class="lecture-skip" href="#main">Skip to lesson content</a>
+
+    <header class="lecture-header">
+      <div class="lecture-header-inner">
+        <nav class="lecture-breadcrumb" aria-label="Breadcrumb">
+          <a href="../../../curriculum/course-catalog.md">Curriculum</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-090/syllabus.md">CSE-090</a>
+          · Lecture 6
+        </nav>
+        <div class="lecture-title-block">
+          <h1>Lecture 6 — Pipelining (intro)</h1>
+          <p class="lecture-meta">Computer Organization &amp; Assembly · Online · Interactive</p>
+        </div>
+      </div>
+    </header>
+
+    <main id="main" class="lecture-main">
+      <nav class="lecture-pager" aria-label="Lecture navigation">
+        <a href="lecture-05.html">← Lecture 5</a>
+        <span class="muted">CSE-090 · L6 / 10</span>
+        <a href="lecture-07.html">Lecture 7 →</a>
+      </nav>
+
+                                                                                          <section class="lecture-spine" aria-labelledby="lecture-spine-6">
+        <h2 id="lecture-spine-6">Lecture spine</h2>
+        <p class="lecture-spine-source">
+          Mirrors the expanded outline in
+          <a href="../../../curriculum/courses/CSE-090/lectures.md"><code>CSE-090/lectures.md</code></a>
+          (<strong>Lecture 6</strong> — Pipelining (intro)).
+        </p>
+        <p class="lecture-builds-on">
+          <strong>Builds on:</strong> L5 (five-stage path, hazards preview).
+        </p>
+        <h3 class="teachable-lines-heading">Teachable lines (8)</h3>
+        <ol class="teachable-lines">
+          <li>Separate <strong>throughput</strong> (ideal CPI→1) from <strong>latency</strong> through the pipe for one instruction.</li>
+          <li>Use a <strong>space-time / reservation</strong> diagram for overlapping ops.</li>
+          <li>Define <strong>RAW</strong> and explain <strong>forwarding</strong> vs bubbles.</li>
+          <li>Explain <strong>load-use</strong> as a forwarding limit requiring stalls.</li>
+          <li>Describe <strong>branch resolution delay</strong> and <strong>mispredict flush</strong> cost scaling with depth.</li>
+          <li>Combine <strong>event rates × penalties</strong> for simple CPI storytelling.</li>
+          <li>Walk a concrete <strong>`lw` → dependent op</strong> pair and insert the <strong>bubble</strong> where forwarding cannot reach.</li>
+          <li>Relate <strong>structural hazards</strong> (single memory port) to <strong>load/use</strong> scheduling in microbenchmarks.</li>
+        </ol>
+      </section>
+
+      <p class="lead-in">
+        <strong>Pipelining</strong> overlaps instructions to raise throughput: multiple instructions occupy
+        different stages simultaneously. Ideal CPI approaches 1 on scalar in-order pipelines when hazards do not
+        stall the pipe. This lecture separates <strong>latency</strong> (one instruction) from
+        <strong>throughput</strong> (many in flight). The canonical hard case is <strong>load-use</strong>: an
+        RV64 <code>lw</code>/<code>ld</code> followed by an op that needs that register too soon—often one bubble on
+        textbook 5-stage models.
+      </p>
+
+      <div class="grounding-box lecture-segment-map">
+        <h3>How this lecture is structured</h3>
+        <p style="margin: 0">
+          Sub-topics first appear in
+          <a href="../../../curriculum/courses/CSE-090/lectures.md"><code>lectures.md</code> → Lecture 6</a>.
+          Segments <strong>A–D</strong>: throughput vs latency → data hazards → control hazards → CPI with stalls;
+          worked traces show ideal <code>add</code> chains vs a <strong>load-use</strong> stall.
+        </p>
+      </div>
+
+      <div id="c-warmup" class="lecture-warmup">
+        <h2>Start here — ideal overlap</h2>
+
+        <h3 id="l6-seg-a">Segment A — Throughput vs latency</h3>
+        <h4 class="segment-subhead" id="l6-a1">A1 — Ideal CPI → 1; latency through the pipe</h4>
+        <p>
+          In steady state a scalar pipeline retires about one instruction per cycle when no stalls apply—that is the
+          throughput story (<strong>CPI → 1</strong>). Any single instruction still traverses every stage sequentially, so
+          its <strong>latency</strong> remains on the order of several cycles end-to-end.
+        </p>
+
+        <h4 class="segment-subhead" id="l6-a2">A2 — Space-time / reservation view</h4>
+        <p>
+          Picture each stage as a reservation row; instructions occupy cells moving right each tick. Overlap means multiple
+          rows hold different instructions simultaneously—gain is parallelism across the stream, not shortening one
+          instruction’s depth.
+        </p>
+
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 168" role="img" aria-labelledby="o6-st-title">
+            <title id="o6-st-title">Pipeline space-time</title>
+            <defs>
+              <marker id="o6ax" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                <polygon points="0 0, 6 3, 0 6" fill="var(--color-text-muted)" />
+              </marker>
+            </defs>
+            <line x1="56" y1="28" x2="600" y2="28" stroke="var(--color-border)" stroke-width="1" />
+            <line x1="56" y1="60" x2="600" y2="60" stroke="var(--color-border)" stroke-width="1" />
+            <line x1="56" y1="92" x2="600" y2="92" stroke="var(--color-border)" stroke-width="1" />
+            <line x1="56" y1="124" x2="600" y2="124" stroke="var(--color-border)" stroke-width="1" />
+            <line x1="56" y1="16" x2="600" y2="16" stroke="var(--color-text-muted)" stroke-width="1" marker-end="url(#o6ax)" />
+            <rect x="96" y="44" width="72" height="22" rx="4" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="136" y="76" width="72" height="22" rx="4" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="176" y="108" width="72" height="22" rx="4" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="176" y="44" width="72" height="22" rx="4" fill="var(--color-surface-raised)" stroke="var(--color-border)" stroke-width="1.2" />
+            <rect x="216" y="76" width="72" height="22" rx="4" fill="var(--color-surface-raised)" stroke="var(--color-border)" stroke-width="1.2" />
+            <g class="diagram-labels">
+              <text x="36" y="58" text-anchor="end" fill="var(--color-text-muted)" font-size="10">I1</text>
+              <text x="36" y="90" text-anchor="end" fill="var(--color-text-muted)" font-size="10">I2</text>
+              <text x="36" y="122" text-anchor="end" fill="var(--color-text-muted)" font-size="10">I3</text>
+              <text x="328" y="12" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">time →</text>
+              <text x="328" y="154" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">steady fill shows throughput gain vs single-cycle machine</text>
+            </g>
+          </svg>
+          <figcaption>
+            Colored blocks sit on grid lanes without overlapping labels; stage labels omitted inside tiny boxes to prevent clutter.
+          </figcaption>
+        </figure>
+
+        <div class="checkpoint" role="region" aria-label="Checkpoint IPC">
+          <h3>Checkpoint — ideal scalar CPI</h3>
+          <p>In the ideal steady state (no stalls), a simple 5-stage scalar pipeline completes about:</p>
+          <div class="btn-group">
+            <button class="btn" type="button" data-check="o6a" data-choice="wrong">5 instructions every cycle</button>
+            <button class="btn btn-primary" type="button" data-check="o6a" data-choice="right">One instruction per cycle (CPI → 1)</button>
+            <button class="btn" type="button" data-check="o6a" data-choice="wrong">One instruction every 5 cycles</button>
+          </div>
+          <p class="feedback info visible" id="fb-o6a" style="margin-top: 0.75rem"></p>
+        </div>
+      </div>
+
+      <aside class="lecture-outline" aria-labelledby="outline-heading">
+        <h2 id="outline-heading">In this lecture (see <code>lectures.md</code> Lecture 6)</h2>
+        <ol>
+          <li>
+            <a href="#l6-seg-a"><span class="outline-seg">A</span> Throughput vs latency</a>
+            <ul>
+              <li><a href="#l6-a1">A1</a> CPI vs latency · <a href="#l6-a2">A2</a> space-time view</li>
+            </ul>
+          </li>
+          <li>
+            <a href="#l6-seg-b"><span class="outline-seg">B</span> Data hazards</a>
+            <ul>
+              <li><a href="#l6-b1">B1</a> RAW · forwarding · load-use</li>
+            </ul>
+          </li>
+          <li>
+            <a href="#l6-seg-c"><span class="outline-seg">C</span> Control hazards</a>
+            <ul>
+              <li><a href="#l6-c1">C1</a> branch delay · flush cost</li>
+            </ul>
+          </li>
+          <li>
+            <a href="#l6-seg-d"><span class="outline-seg">D</span> CPI with stalls</a>
+            <ul>
+              <li><a href="#l6-d1">D1</a> event rates × penalties</li>
+            </ul>
+          </li>
+          <li><a href="#l6-worked">Worked <code>add</code> pipeline</a></li>
+          <li><a href="#l6-loaduse">Load-use bubble</a></li>
+          <li><a href="#c-myths">Misconceptions</a></li>
+          <li><a href="#c-recap">Recap</a></li>
+        </ol>
+      </aside>
+
+      <section id="c-raw" class="concept-section">
+        <h2 id="l6-seg-b">2. Segment B — Data hazards</h2>
+
+        <h4 class="segment-subhead" id="l6-b1">B1 — RAW; forwarding; when bubbles remain (load-use)</h4>
+        <p>
+          A <strong>read-after-write</strong> hazard: the consumer needs a register the producer has not yet written.
+          <strong>Forwarding</strong> routes ALU or memory-stage results to the execute mux without waiting for register
+          file writeback. A <strong>load-use</strong> pair often needs a bubble—load data is not ready until after memory
+          stage, so the dependent ALU op cannot see the value one cycle later without stalling.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 118" role="img" aria-labelledby="o6-raw-title">
+            <title id="o6-raw-title">Producer then consumer</title>
+            <rect x="48" y="40" width="200" height="48" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="312" y="40" width="200" height="48" rx="8" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <path d="M 248 64 L 276 64 L 276 28 L 308 28" fill="none" stroke="var(--color-text-muted)" stroke-width="1.5" stroke-dasharray="4 3" />
+            <g class="diagram-labels">
+              <text x="148" y="68" text-anchor="middle" fill="var(--color-text)" font-size="12">writes rA</text>
+              <text x="412" y="68" text-anchor="middle" fill="var(--color-text)" font-size="12">reads rA</text>
+              <text x="280" y="22" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">dependency arc above boxes</text>
+              <text x="280" y="104" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">distance / forwarding determines stall count</text>
+            </g>
+          </svg>
+          <figcaption>
+            Arc drawn in the margin gap between boxes so it never crosses label text inside rects.
+          </figcaption>
+        </figure>
+        <div class="checkpoint" role="region" aria-label="Checkpoint bypass">
+          <h3>Checkpoint — forwarding</h3>
+          <p>Bypass muxes primarily reduce:</p>
+          <div class="btn-group">
+            <button class="btn" type="button" data-check="o6b" data-choice="wrong">DRAM refresh overhead</button>
+            <button class="btn btn-primary" type="button" data-check="o6b" data-choice="right">RAW stalls when result exists but not yet in register file</button>
+            <button class="btn" type="button" data-check="o6b" data-choice="wrong">Cache capacity misses</button>
+          </div>
+          <p class="feedback info visible" id="fb-o6b" style="margin-top: 0.75rem"></p>
+        </div>
+      </section>
+
+      <section id="c-brf" class="concept-section">
+        <h2 id="l6-seg-c">3. Segment C — Control hazards</h2>
+
+        <h4 class="segment-subhead" id="l6-c1">C1 — Branch resolution delay; mispredict flush cost grows with depth</h4>
+        <p>
+          Branches resolve late; wrong-path instructions fetched speculatively may flush. Penalty grows with pipeline
+          depth—branch prediction and fetch bandwidth attack this cost (advanced courses).
+        </p>
+        <div class="interactive-card" role="region" aria-labelledby="o6-br-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="o6-br-title">Branch flush penalty toy</h3>
+            <span class="interactive-badge">Sliders</span>
+          </div>
+          <div class="slider-row">
+            <label for="o6-d">Pipeline depth (stages after fetch to resolve) <span class="value-pill" id="o6-d-out">10</span></label>
+            <input type="range" id="o6-d" min="3" max="24" step="1" value="10" />
+          </div>
+          <div class="slider-row">
+            <label for="o6-mp">Mispredict fraction of branches <span class="value-pill" id="o6-mp-out">10%</span></label>
+            <input type="range" id="o6-mp" min="0" max="50" step="1" value="10" />
+          </div>
+          <p class="formula-live" id="o6-br-out" aria-live="polite"></p>
+          <p class="interactive-hint">First-order model only: lost cycles scale with depth × mispredict rate × branches executed.</p>
+        </div>
+      </section>
+
+      <section id="c-cpi" class="concept-section">
+        <h2 id="l6-seg-d">4. Segment D — CPI with stalls</h2>
+
+        <h4 class="segment-subhead" id="l6-d1">D1 — Combine event rates with penalties</h4>
+        <p>
+          Effective CPI ≈ ideal CPI plus contributions weighted by how often expensive events occur: load-use stalls,
+          branch flushes, cache misses (later lectures combine memory effects with frontend stalls).
+        </p>
+        <div class="interactive-card" role="region" aria-labelledby="o6-cpi-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="o6-cpi-title">Stall fraction → CPI</h3>
+            <span class="interactive-badge">Live</span>
+          </div>
+          <div class="slider-row">
+            <label for="o6-base">Ideal base CPI <span class="value-pill" id="o6-base-out">1.0</span></label>
+            <input type="range" id="o6-base" min="80" max="200" step="5" value="100" />
+          </div>
+          <div class="slider-row">
+            <label for="o6-st">Fraction of cycles stalled <span class="value-pill" id="o6-st-out">15%</span></label>
+            <input type="range" id="o6-st" min="0" max="60" step="1" value="15" />
+          </div>
+          <p class="formula-live" id="o6-cpi-out" aria-live="polite"></p>
+        </div>
+      </section>
+
+      <section id="l6-worked" class="concept-section" aria-labelledby="l6-worked-h">
+        <h2 id="l6-worked-h">5. Worked example — three dependent RV64 adds, cycle-by-cycle (ideal)</h2>
+        <p>
+          Instructions execute <em>in program order</em> and retire in order in this simple picture; the machine overlaps
+          them so a new one enters fetch each cycle. RAW: <code>add t1,…</code> needs the value produced for
+          <code>t0</code> from the first <code>add</code>—bypass paths (Lecture 6) deliver it without waiting for
+          writeback to reach the architected register.
+        </p>
+        <pre class="asm-listing"><span class="cmt"># t0, t1, t2 are distinct: results chain through registers</span>
+add t0, a0, a1
+add t1, t0, t0
+add t2, t1, t1</pre>
+        <table class="exec-trace">
+          <caption style="text-align: left; padding: 0.4rem 0; font-size: 0.85rem; color: var(--color-text-muted)">
+            Cycle 1 = I1 in F. Full pipe: a new stage completes for I1 every cycle; I2/I3 start one cycle later each.
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Cycle</th>
+              <th scope="col">F</th>
+              <th scope="col">D</th>
+              <th scope="col">X</th>
+              <th scope="col">M</th>
+              <th scope="col">W</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>1</td>
+              <td>I1</td>
+              <td>—</td>
+              <td>—</td>
+              <td>—</td>
+              <td>—</td>
+            </tr>
+            <tr>
+              <td>2</td>
+              <td>I2</td>
+              <td>I1</td>
+              <td>—</td>
+              <td>—</td>
+              <td>—</td>
+            </tr>
+            <tr>
+              <td>3</td>
+              <td>I3</td>
+              <td>I2</td>
+              <td>I1</td>
+              <td>—</td>
+              <td>—</td>
+            </tr>
+            <tr>
+              <td>4</td>
+              <td>—</td>
+              <td>I3</td>
+              <td>I2</td>
+              <td>I1</td>
+              <td>—</td>
+            </tr>
+            <tr>
+              <td>5</td>
+              <td>—</td>
+              <td>—</td>
+              <td>I3</td>
+              <td>I2</td>
+              <td>I1</td>
+            </tr>
+            <tr>
+              <td>6</td>
+              <td>—</td>
+              <td>—</td>
+              <td>—</td>
+              <td>I3</td>
+              <td>I2</td>
+            </tr>
+            <tr>
+              <td>7</td>
+              <td>—</td>
+              <td>—</td>
+              <td>—</td>
+              <td>—</td>
+              <td>I3</td>
+            </tr>
+          </tbody>
+        </table>
+        <p style="font-size: 0.9rem; color: var(--color-text-muted)">
+          I2 needs <code>t0</code> one cycle after I1 produces it in X (typical): forwarding eliminates an extra
+          interlock—without forwarding you’d see bubbles. Load-use to the next dependent op still often needs a stall
+          (next segment in life).
+        </p>
+      </section>
+
+      <section id="l6-loaduse" class="concept-section" aria-labelledby="l6-loaduse-h">
+        <h2 id="l6-loaduse-h">6. Worked example — load-use: <code>ld</code> then <code>add</code> (bubble)</h2>
+        <p>
+          The load’s data is only correct after the <strong>M</strong> stage finishes the cache read (hit path). The
+          dependent <code>add</code> would need that value in <strong>D</strong> when it reads the register file—one
+          cycle too early. In-order pipelines typically <strong>stall</strong> (insert a bubble in the decode slot) so the
+          dependent op’s <strong>D</strong> lines up when the load’s value can be forwarded from <strong>M</strong> or
+          <strong>W</strong>.
+        </p>
+        <pre class="asm-listing">ld   t0, 0(a0)     <span class="cmt"># I1 — produces t0 after M</span>
+add  t1, t0, t0    <span class="cmt"># I2 — RAW on t0; often 1-cycle gap (class 5-stage model)</span></pre>
+        <table class="exec-trace">
+          <thead>
+            <tr>
+              <th scope="col">Cycle</th>
+              <th scope="col">F</th>
+              <th scope="col">D</th>
+              <th scope="col">X</th>
+              <th scope="col">M</th>
+              <th scope="col">W</th>
+              <th scope="col">Note</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>1</td>
+              <td>I1</td>
+              <td>—</td>
+              <td>—</td>
+              <td>—</td>
+              <td>—</td>
+              <td>ld enters fetch.</td>
+            </tr>
+            <tr>
+              <td>2</td>
+              <td>I2</td>
+              <td>I1</td>
+              <td>—</td>
+              <td>—</td>
+              <td>—</td>
+              <td>add fetched; could try to decode but t0 not yet valid for I2’s operands…</td>
+            </tr>
+            <tr>
+              <td>3</td>
+              <td>I2</td>
+              <td>stall</td>
+              <td>I1</td>
+              <td>—</td>
+              <td>—</td>
+              <td>…interlock inserts bubble so I2 decode waits.</td>
+            </tr>
+            <tr>
+              <td>4</td>
+              <td>I2</td>
+              <td>I2</td>
+              <td>I1</td>
+              <td>—</td>
+              <td>—</td>
+              <td>…or I2 re-issues D after forwarding path available (μarch-specific).</td>
+            </tr>
+          </tbody>
+        </table>
+        <p style="font-size: 0.9rem; color: var(--color-text-muted)">
+          Exact cycle alignment depends on forwarding paths; the <em>exam</em> point is “load-use often needs an extra
+          delay slot / stall vs back-to-back ALU.” Compilers schedule independent ops or reorder to hide it.
+        </p>
+      </section>
+
+      <section id="c-myths" class="concept-section">
+        <h2>7. Misconceptions</h2>
+        <div class="misconception-box" style="margin-top: 0">
+          <h3>“Deeper pipeline always speeds my code.”</h3>
+          <p>Frequency may rise but branch penalties and tuning complexity grow—some codes regress.</p>
+        </div>
+        <div class="misconception-box">
+          <h3>“Pipeline registers are stack slots.”</h3>
+          <p>They hold per-stage snapshots of one instruction—not procedure activation records.</p>
+        </div>
+      </section>
+
+      <section id="c-recap" class="lecture-recap">
+        <h2>8. Recap</h2>
+        <ul>
+          <li>Overlap raises throughput; ideal CPI → 1 without stalls.</li>
+          <li>RAW hazards: forward or bubble; control hazards: flush or predict.</li>
+          <li>Model CPI bumps from stall fraction and event rates.</li>
+        </ul>
+        <p style="margin: 1rem 0 0; font-size: 0.9rem; color: var(--color-text-muted)">
+          Next: <a href="lecture-07.html">Lecture 7</a> — memory hierarchy.
+        </p>
+      </section>
+
+      <nav class="lecture-pager" aria-label="Lecture navigation bottom">
+        <a href="lecture-05.html">← Lecture 5</a>
+        <span class="muted">Lecture 6</span>
+        <a href="lecture-07.html">Lecture 7 →</a>
+      </nav>
+
+      <footer class="lecture-footer">
+        <p>
+          <a href="../../../curriculum/courses/CSE-090/syllabus.md">CSE-090 syllabus</a>
+          ·
+          <a href="../CSE-320/index.html">CSE-320</a> for advanced pipelining
+          ·
+          <a href="index.html">All web lectures</a>
+        </p>
+      </footer>
+    </main>
+
+    <script>
+      (function () {
+        function wireCheckpoint(id, ok, bad) {
+          var fb = document.getElementById("fb-" + id);
+          if (!fb) return;
+          document.querySelectorAll('[data-check="' + id + '"]').forEach(function (b) {
+            b.addEventListener("click", function () {
+              var good = b.getAttribute("data-choice") === "right";
+              fb.className = "feedback " + (good ? "success" : "info") + " visible";
+              fb.textContent = good ? ok : bad;
+            });
+          });
+        }
+        wireCheckpoint(
+          "o6a",
+          "Yes—one completion per cycle in the ideal steady state.",
+          "Remember overlap: each stage advances each tick."
+        );
+        wireCheckpoint(
+          "o6b",
+          "Correct—forwarding reduces RAW latency hazards.",
+          "Forwarding targets pipeline register results, not DRAM refresh."
+        );
+
+        var dEl = document.getElementById("o6-d");
+        var mpEl = document.getElementById("o6-mp");
+        var brOut = document.getElementById("o6-br-out");
+        function updBr() {
+          var d = parseInt(dEl.value, 10);
+          var mp = parseInt(mpEl.value, 10) / 100;
+          document.getElementById("o6-d-out").textContent = String(d);
+          document.getElementById("o6-mp-out").textContent = mpEl.value + "%";
+          brOut.textContent =
+            "Rough relative wrong-path cost ∝ depth×mispredict ≈ " +
+            d +
+            " × " +
+            mp.toFixed(2) +
+            " (scale arbitrary—compare scenarios).";
+        }
+        ["input", "change"].forEach(function (ev) {
+          dEl.addEventListener(ev, updBr);
+          mpEl.addEventListener(ev, updBr);
+        });
+        updBr();
+
+        var baseEl = document.getElementById("o6-base");
+        var stEl = document.getElementById("o6-st");
+        function updCpi() {
+          var base = parseFloat(baseEl.value) / 100;
+          var st = parseFloat(stEl.value) / 100;
+          document.getElementById("o6-base-out").textContent = base.toFixed(2);
+          document.getElementById("o6-st-out").textContent = stEl.value + "%";
+          var cpi = base / (1 - st);
+          if (st >= 1) cpi = Infinity;
+          document.getElementById("o6-cpi-out").textContent =
+            "Modeled effective CPI ≈ base / (1 − stall frac) ≈ " +
+            (st < 1 ? cpi.toFixed(2) : "∞") +
+            " (toy divisive model).";
+        }
+        ["input", "change"].forEach(function (ev) {
+          baseEl.addEventListener(ev, updCpi);
+          stEl.addEventListener(ev, updCpi);
+        });
+        updCpi();
+      })();
+    </script>
+  </body>
+</html>

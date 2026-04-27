@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CSE-050 · Lecture 6 · FSMs</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700&family=JetBrains+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../../styles/course-lecture.css" />
+    <style>
+      :root {
+        --lecture-accent: #06b6d4;
+      }
+      .fsm-node {
+        fill: var(--color-surface-raised);
+        stroke: var(--lecture-accent);
+        stroke-width: 2;
+      }
+    </style>
+  </head>
+  <body>
+    <a class="lecture-skip" href="#main">Skip to lesson content</a>
+    <header class="lecture-header">
+      <div class="lecture-header-inner">
+        <nav class="lecture-breadcrumb" aria-label="Breadcrumb">
+          <a href="../../../curriculum/course-catalog.md">Curriculum</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-050/syllabus.md">CSE-050</a>
+          · Lecture 6
+        </nav>
+        <div class="lecture-title-block">
+          <h1>Lecture 6 — Finite state machines: Moore vs Mealy, encoding, practice</h1>
+          <p class="lecture-meta">Digital Logic &amp; Design · Online · Interactive</p>
+        </div>
+      </div>
+    </header>
+    <main id="main" class="lecture-main">
+      <nav class="lecture-pager">
+        <a href="lecture-05.html">← L5</a>
+        <span class="muted">L6 / 10</span>
+        <a href="lecture-07.html">L7 →</a>
+      </nav>
+
+      <section class="lecture-spine" aria-labelledby="lecture-spine-6">
+        <h2 id="lecture-spine-6">Lecture spine</h2>
+        <p class="lecture-spine-source">
+          Mirrors the expanded outline in
+          <a href="../../../curriculum/courses/CSE-050/lectures.md"><code>CSE-050/lectures.md</code></a>
+          (<strong>Lecture 6</strong> — Finite state machines: Moore vs Mealy, encoding, practice).
+        </p>
+        <p class="lecture-builds-on">
+          <strong>Builds on:</strong> L5 (state stored in registers); L2 (truth tables). <em>Mini-bridge:</em> <strong>state</strong> = bits in a register.
+        </p>
+        <h3 class="teachable-lines-heading">Teachable lines (13)</h3>
+        <ol class="teachable-lines">
+          <li>Define <strong>finite state machine (FSM)</strong> components: finite <strong>states</strong>, <strong>inputs</strong>, <strong>outputs</strong>, <strong>transition function</strong>, <strong>output function</strong>.</li>
+          <li>Contrast <strong>Moore</strong> (outputs depend on <strong>state only</strong>) vs <strong>Mealy</strong> (outputs depend on <strong>state + inputs</strong>)—timing implications (Mealy outputs can change without clock if inputs glitch—design care).</li>
+          <li>Teach <strong>state diagram</strong> notation: nodes, arcs labeled with input conditions; outputs on nodes (Moore) or arcs (Mealy).</li>
+          <li>Convert <strong>diagram → transition/output table → Boolean equations / next-state logic</strong>.</li>
+          <li>Discuss <strong>state encoding</strong>: <strong>binary</strong> (fewest FFs), <strong>one-hot</strong> (simple next-state logic, more FFs), <strong>gray</strong> codes for low transition power—tradeoffs listed, not optimized by hand for large machines here.</li>
+          <li>Handle <strong>unused states</strong>: safe <strong>reset</strong> to known state; optionally self-correct to idle—<strong>fault tolerance</strong> sketch.</li>
+          <li>Walk a <strong>traffic controller</strong> toy: inputs (cars/peds/timers abstracted), outputs (lights), explicit timing assumptions (“yellow lasts N cycles”—still FSM-level abstraction).</li>
+          <li>Preview <strong>microcode</strong>: control store as <strong>FSM interpreting opcode</strong>—direct bridge to <code>CSE-090</code> control unit narratives.</li>
+          <li>Debugging emphasis: mismatch often <strong>wrong arc</strong> or <strong>implicit priority</strong> among concurrent inputs—use simulation lists.</li>
+          <li>Exercise: build Mealy vs Moore variants of a simple sequence detector (e.g., “…011”) and compare output timing.</li>
+          <li>Reinforce <strong>verification</strong>: FSM correctness is <strong>temporal</strong>—unit tests over <strong>sequences</strong>, not single vectors.</li>
+          <li>Misconceptions: “Moore always slower”; “More states always needs more inputs.”</li>
+          <li>Transition: FSM becomes <strong>controller</strong> for datapath (Lecture 7).</li>
+        </ol>
+      </section>
+
+      <p class="lead-in">
+        State = bits in registers. Draw the <strong>diagram</strong> before optimizing gates:
+        <strong>Moore</strong> outputs on states; <strong>Mealy</strong> outputs on transitions—timing implications differ.
+      </p>
+
+      <aside class="lecture-outline" aria-labelledby="outline-heading">
+        <h2 id="outline-heading">On this page</h2>
+        <ol>
+          <li><a href="#l6-a">Moore vs Mealy</a></li>
+          <li><a href="#l6-b">Traffic FSM lab</a></li>
+          <li><a href="#l6-c">Sequence detector</a></li>
+          <li><a href="#l6-recap">Recap</a></li>
+        </ol>
+      </aside>
+
+      <div class="lecture-warmup">
+        <h2 id="l6-a">Diagram vocabulary</h2>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 200" role="img" aria-labelledby="l6fsm-title">
+            <title id="l6fsm-title">Moore vs Mealy annotation</title>
+            <circle class="fsm-node" cx="120" cy="100" r="44" />
+            <text x="120" y="104" text-anchor="middle" fill="var(--color-text)" font-size="12">S0</text>
+            <text x="120" y="148" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">OUT=G (Moore)</text>
+            <circle class="fsm-node" cx="380" cy="100" r="44" />
+            <text x="380" y="104" text-anchor="middle" fill="var(--color-text)" font-size="12">S1</text>
+            <path d="M 164 100 L 332 100" stroke="var(--color-text-muted)" stroke-width="2" marker-end="url(#l6arr)" />
+            <text x="248" y="92" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">in=1 / Y (Mealy)</text>
+            <defs>
+              <marker id="l6arr" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <polygon points="0 0, 8 4, 0 8" fill="var(--lecture-accent)" />
+              </marker>
+            </defs>
+          </svg>
+          <figcaption>Outputs tagged on nodes (Moore) vs arcs (Mealy)—choose deliberately.</figcaption>
+        </figure>
+
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 88" role="img" aria-labelledby="l6enc-title">
+            <title id="l6enc-title">Encoding trade space</title>
+            <rect x="48" y="28" width="344" height="44" rx="10" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <text x="220" y="54" text-anchor="middle" fill="var(--color-text)" font-size="12">
+              Binary vs one-hot vs gray — area / speed / decode logic tradeoffs
+            </text>
+          </svg>
+          <figcaption>Unused states must point somewhere safe after reset.</figcaption>
+        </figure>
+
+        <h2 id="l6-b">Toy traffic controller</h2>
+        <p>
+          Three states: <strong>GNS</strong> (green north-south), <strong>YNS</strong>, <strong>GEW</strong>. Timer input
+          <code>t</code> advances phases—details abstracted.
+        </p>
+        <div class="interactive-card" role="region" aria-labelledby="l6-tr-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="l6-tr-title">Step the FSM</h3>
+            <span class="interactive-badge">Moore outputs</span>
+          </div>
+          <p style="margin-top: 0">
+            State: <strong id="l6-st">GNS</strong> · Lights: <span id="l6-out"></span>
+          </p>
+          <div class="btn-group">
+            <button type="button" class="btn btn-primary" id="l6-next">Timer tick (advance)</button>
+            <button type="button" class="btn" id="l6-reset">Reset to GNS</button>
+          </div>
+          <p class="interactive-hint" id="l6-tr-hint" aria-live="polite"></p>
+        </div>
+
+        <h2 id="l6-c">Sequence detector …011</h2>
+        <p>
+          Overlaps allowed: stream <code>…10110110</code> contains the pattern ending at the last trio. Track thought with a
+          tiny state set {A,B,C,D}.
+        </p>
+        <div class="interactive-card" role="region" aria-labelledby="l6-seq-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="l6-seq-title">Push bits</h3>
+            <span class="interactive-badge">Mealy-style hint</span>
+          </div>
+          <p style="margin-top: 0">
+            Stream: <code id="l6-stream"></code>
+          </p>
+          <button type="button" class="btn btn-primary" id="l6-b0">Append 0</button>
+          <button type="button" class="btn btn-primary" id="l6-b1">Append 1</button>
+          <button type="button" class="btn" id="l6-clear">Clear</button>
+          <p class="formula-live" id="l6-seq-out" aria-live="polite"></p>
+        </div>
+
+        <div class="checkpoint" role="region" aria-label="Moore Mealy">
+          <h3>Checkpoint</h3>
+          <p>Mealy outputs may change when?</p>
+          <div class="btn-group">
+            <button type="button" class="btn btn-primary" data-check="l6mm" data-choice="right">When inputs change (even mid-cycle)</button>
+            <button type="button" class="btn" data-check="l6mm" data-choice="wrong">Only on clock edges always</button>
+          </div>
+          <p class="feedback info visible" id="fb-l6mm" style="margin-top: 0.75rem"></p>
+        </div>
+      </div>
+
+      <section id="l6-recap" class="lecture-recap">
+        <h2>Recap</h2>
+        <ul>
+          <li>Specification → diagram → transition table → logic.</li>
+          <li>Verify with <strong>sequences</strong>, not single input vectors.</li>
+          <li>Microcode / control stores echo this structure in <code>CSE-090</code>.</li>
+        </ul>
+        <p style="margin: 1rem 0 0; font-size: 0.9rem; color: var(--color-text-muted)">
+          Next: <a href="lecture-07.html">Lecture 7</a> — datapath + control.
+        </p>
+      </section>
+
+      <nav class="lecture-pager">
+        <a href="lecture-05.html">← L5</a>
+        <a href="lecture-07.html">L7 →</a>
+      </nav>
+      <footer class="lecture-footer">
+        <p><a href="index.html">all lectures</a></p>
+      </footer>
+    </main>
+    <script>
+      (function () {
+        function wireCheckpoint(id, ok, bad) {
+          var fb = document.getElementById("fb-" + id);
+          if (!fb) return;
+          document.querySelectorAll('[data-check="' + id + '"]').forEach(function (b) {
+            b.addEventListener("click", function () {
+              var good = b.getAttribute("data-choice") === "right";
+              fb.className = "feedback " + (good ? "success" : "info") + " visible";
+              fb.textContent = good ? ok : bad;
+            });
+          });
+        }
+        wireCheckpoint(
+          "l6mm",
+          "Right — unless outputs are registered, Mealy can glitch with input noise.",
+          "Moore outputs update on entry to state — usually clock-aligned when state FFs clock."
+        );
+
+        var cycle = ["GNS", "YNS", "GEW"];
+        var ci = 0;
+        function lights() {
+          var s = cycle[ci];
+          document.getElementById("l6-st").textContent = s;
+          var o =
+            s === "GNS"
+              ? "NS green, EW red"
+              : s === "YNS"
+              ? "NS yellow, EW red"
+              : "NS red, EW green";
+          document.getElementById("l6-out").textContent = o;
+        }
+        document.getElementById("l6-next").addEventListener("click", function () {
+          ci = (ci + 1) % 3;
+          lights();
+          document.getElementById("l6-tr-hint").textContent = "Moore: outputs follow state register.";
+        });
+        document.getElementById("l6-reset").addEventListener("click", function () {
+          ci = 0;
+          lights();
+        });
+        lights();
+
+        var stream = "";
+        function updSeq() {
+          document.getElementById("l6-stream").textContent = stream || "(empty)";
+          var ends011 = stream.length >= 3 && stream.slice(-3) === "011";
+          document.getElementById("l6-seq-out").textContent = ends011
+            ? "Last three bits are 011 — pattern detected (toy)."
+            : "Keep appending — detector looks at suffix only.";
+        }
+        document.getElementById("l6-b0").addEventListener("click", function () {
+          stream += "0";
+          if (stream.length > 24) stream = stream.slice(-24);
+          updSeq();
+        });
+        document.getElementById("l6-b1").addEventListener("click", function () {
+          stream += "1";
+          if (stream.length > 24) stream = stream.slice(-24);
+          updSeq();
+        });
+        document.getElementById("l6-clear").addEventListener("click", function () {
+          stream = "";
+          updSeq();
+        });
+        updSeq();
+      })();
+    </script>
+  </body>
+</html>

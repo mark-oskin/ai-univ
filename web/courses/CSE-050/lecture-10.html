@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CSE-050 · Lecture 10 · Integration</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700&family=JetBrains+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../../styles/course-lecture.css" />
+    <style>
+      :root {
+        --lecture-accent: #06b6d4;
+      }
+    </style>
+  </head>
+  <body>
+    <a class="lecture-skip" href="#main">Skip to lesson content</a>
+    <header class="lecture-header">
+      <div class="lecture-header-inner">
+        <nav class="lecture-breadcrumb" aria-label="Breadcrumb">
+          <a href="../../../curriculum/course-catalog.md">Curriculum</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-050/syllabus.md">CSE-050</a>
+          · Lecture 10
+        </nav>
+        <div class="lecture-title-block">
+          <h1>Lecture 10 — Integration: verification mindset, flows, and next courses</h1>
+          <p class="lecture-meta">Digital Logic &amp; Design · Online · Interactive</p>
+        </div>
+      </div>
+    </header>
+    <main id="main" class="lecture-main">
+      <nav class="lecture-pager">
+        <a href="lecture-09.html">← L9</a>
+        <span class="muted">L10 / 10</span>
+        <span class="muted">End</span>
+      </nav>
+
+      <section class="lecture-spine" aria-labelledby="lecture-spine-10">
+        <h2 id="lecture-spine-10">Lecture spine</h2>
+        <p class="lecture-spine-source">
+          Mirrors the expanded outline in
+          <a href="../../../curriculum/courses/CSE-050/lectures.md"><code>CSE-050/lectures.md</code></a>
+          (<strong>Lecture 10</strong> — Integration: verification mindset, flows, and next courses).
+        </p>
+        <p class="lecture-builds-on">
+          <strong>Builds on:</strong> entire course (combinational → sequential → FSM → datapath/control → HDL).
+        </p>
+        <h3 class="teachable-lines-heading">Teachable lines (11)</h3>
+        <ol class="teachable-lines">
+          <li>Retell the <strong>journey</strong>: Boolean reasoning → timed sequential discipline → structured system partition → executable HDL artifacts.</li>
+          <li>Draw <strong>parallel</strong> to software engineering: specifications, modular boundaries, revision control, reviews—<strong>hardware benefits identically</strong>.</li>
+          <li>Summarize <strong>verification pyramid</strong> for student scope: directed tests + self-checking TB + <strong>waveform sanity</strong> + peer review (formal methods named only).</li>
+          <li>Contrast <strong>FPGA prototype</strong> vs <strong>ASIC fab</strong> flows at cartoon level: cost, turnaround, reprogrammability—same HDL mindset.</li>
+          <li>Map course skills onto <strong><code>CSE-090</code></strong>: microarchitecture lectures assume you can <strong>read</strong> control/datapath diagrams and timing reasoning you practiced here.</li>
+          <li>Map onto <strong><code>CSE-200</code></strong>: peripherals, interrupts, <strong>real I/O timing</strong> constraints.</li>
+          <li>Ethics: <strong>hardware trust boundaries</strong>, supply chain, firmware signing—<code>CSE-240</code> / <code>CSE-360</code> teasers.</li>
+          <li>Communication: document interfaces for graders and teammates (<code>COM-120</code> alignment)—<strong>readme + timing assumptions</strong> deliverable standard.</li>
+          <li>Debugging analogy: SW unit tests ↔ HDL TBs; printf debugging ↔ waveform probes—<strong>observe internal signals legally</strong> via hierarchy.</li>
+          <li>Reflection prompt: “What would you verify differently on a team project redo?”</li>
+          <li>Final misconception sweep: “Digital once verified never fails in field”; “Simulation exhaustive for large designs.”</li>
+        </ol>
+      </section>
+
+      <p class="lead-in">
+        You can now tell a coherent story from <strong>gates → timing → state → control/datapath → HDL</strong>. Close the
+        loop with <strong>verification habits</strong>, <strong>tool-flow literacy</strong>, and <strong>where to study
+        next</strong>.
+      </p>
+
+      <aside class="lecture-outline" aria-labelledby="outline-heading">
+        <h2 id="outline-heading">On this page</h2>
+        <ol>
+          <li><a href="#l10-a">Course concept map</a></li>
+          <li><a href="#l10-b">Verification pyramid</a></li>
+          <li><a href="#l10-c">Where next?</a></li>
+          <li><a href="#l10-d">Matching quiz</a></li>
+          <li><a href="#l10-recap">Recap</a></li>
+        </ol>
+      </aside>
+
+      <div class="lecture-warmup">
+        <h2 id="l10-a">Concept map</h2>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 260" role="img" aria-labelledby="l10map-title">
+            <title id="l10map-title">CSE-050 journey</title>
+            <rect x="200" y="16" width="160" height="36" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <text x="280" y="38" text-anchor="middle" fill="var(--color-text)" font-size="12">Boolean / combinational</text>
+            <rect x="200" y="68" width="160" height="36" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <text x="280" y="90" text-anchor="middle" fill="var(--color-text)" font-size="12">Timing / hazards</text>
+            <rect x="200" y="120" width="160" height="36" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <text x="280" y="142" text-anchor="middle" fill="var(--color-text)" font-size="12">Sequential / FSM</text>
+            <rect x="200" y="172" width="160" height="36" rx="8" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <text x="280" y="194" text-anchor="middle" fill="var(--color-text)" font-size="12">HDL + verification</text>
+            <path d="M 280 52 L 280 66" stroke="var(--color-text-muted)" stroke-width="2" marker-end="url(#l10mk)" />
+            <path d="M 280 104 L 280 118" stroke="var(--color-text-muted)" stroke-width="2" marker-end="url(#l10mk)" />
+            <path d="M 280 156 L 280 170" stroke="var(--color-text-muted)" stroke-width="2" marker-end="url(#l10mk)" />
+            <defs>
+              <marker id="l10mk" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <polygon points="0 0, 8 4, 0 8" fill="var(--lecture-accent)" />
+              </marker>
+            </defs>
+          </svg>
+          <figcaption>Each layer assumes the previous vocabulary.</figcaption>
+        </figure>
+
+        <h2 id="l10-b">Verification pyramid (student scope)</h2>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 200" role="img" aria-labelledby="l10py-title">
+            <title id="l10py-title">Directed tests wide base</title>
+            <polygon points="240,24 420,176 60,176" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <text x="240" y="120" text-anchor="middle" fill="var(--color-text)" font-size="12">Directed TB + self-check</text>
+            <text x="240" y="144" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">waveform review · lint · peer review</text>
+            <text x="240" y="192" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">Formal methods — advanced electives</text>
+          </svg>
+          <figcaption>Start wide and boring; automation grows with project size.</figcaption>
+        </figure>
+
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 100" role="img" aria-labelledby="l10fpga-title">
+            <title id="l10fpga-title">FPGA vs ASIC cartoon</title>
+            <rect x="48" y="28" width="200" height="48" rx="10" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <text x="148" y="56" text-anchor="middle" fill="var(--color-text)" font-size="12">FPGA reprogram</text>
+            <rect x="272" y="28" width="200" height="48" rx="10" fill="var(--color-surface-raised)" stroke="var(--color-border)" stroke-width="1.5" />
+            <text x="372" y="56" text-anchor="middle" fill="var(--color-text-muted)" font-size="12">ASIC tapeout ($$$)</text>
+          </svg>
+          <figcaption>Same HDL mindset — different turnaround and NRE.</figcaption>
+        </figure>
+
+        <h2 id="l10-c">Continuations</h2>
+        <ul>
+          <li><strong>CSE-090</strong> — ISA, assembly, pipelines on the machines you nearly built.</li>
+          <li><strong>CSE-200</strong> — peripherals, interrupts, real timing constraints.</li>
+          <li><strong>CSE-240 / CSE-360</strong> — trust boundaries when hardware meets security coursework.</li>
+        </ul>
+
+        <h2 id="l10-d">Tool vs concept</h2>
+        <div class="interactive-card" role="region" aria-labelledby="l10-match-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="l10-match-title">Pick the best fit</h3>
+            <span class="interactive-badge">Quiz</span>
+          </div>
+          <p id="l10-m-q" style="margin-top: 0"></p>
+          <div class="btn-group" id="l10-m-btns"></div>
+          <p class="interactive-hint" id="l10-m-fb" aria-live="polite"></p>
+          <button type="button" class="btn" id="l10-m-next">Next</button>
+        </div>
+
+        <div class="checkpoint" role="region" aria-label="Docs">
+          <h3>Checkpoint</h3>
+          <p>Deliverable that helps graders understand interfaces?</p>
+          <div class="btn-group">
+            <button type="button" class="btn btn-primary" data-check="l10doc" data-choice="right">README + timing assumptions</button>
+            <button type="button" class="btn" data-check="l10doc" data-choice="wrong">Only .bit file</button>
+          </div>
+          <p class="feedback info visible" id="fb-l10doc" style="margin-top: 0.75rem"></p>
+        </div>
+      </div>
+
+      <section id="l10-recap" class="lecture-recap">
+        <h2>Course recap</h2>
+        <ul>
+          <li>Separate logical correctness from physical timing.</li>
+          <li>Document and version hardware like software.</li>
+          <li>Debugging: waveforms + hierarchy, analogous to breakpoints.</li>
+        </ul>
+        <p style="margin: 1rem 0 0; font-size: 0.9rem; color: var(--color-text-muted)">
+          Index: <a href="index.html">all CSE-050 web lectures</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-050/lectures.md">full blueprint</a>
+        </p>
+      </section>
+
+      <nav class="lecture-pager">
+        <a href="lecture-09.html">← L9</a>
+        <span class="muted">Fin</span>
+      </nav>
+      <footer class="lecture-footer">
+        <p><a href="index.html">all lectures</a></p>
+      </footer>
+    </main>
+    <script>
+      (function () {
+        function wireCheckpoint(id, ok, bad) {
+          var fb = document.getElementById("fb-" + id);
+          if (!fb) return;
+          document.querySelectorAll('[data-check="' + id + '"]').forEach(function (b) {
+            b.addEventListener("click", function () {
+              var good = b.getAttribute("data-choice") === "right";
+              fb.className = "feedback " + (good ? "success" : "info") + " visible";
+              fb.textContent = good ? ok : bad;
+            });
+          });
+        }
+        wireCheckpoint(
+          "l10doc",
+          "Interfaces + assumptions — matches COM-120 documentation habits.",
+          "Bitfiles alone hide intent."
+        );
+
+        var mq = [
+          {
+            q: "Find setup-time violations on multi-clock paths?",
+            a: "STA / timing reports",
+            wrong: "Only functional simulation"
+          },
+          {
+            q: "Iterate logic before expensive fab?",
+            a: "FPGA / emulation prototypes",
+            wrong: "SPICE for every gate"
+          },
+          {
+            q: "Prove FSM visits safe states?",
+            a: "Directed tests + assertions / peer review",
+            wrong: "Single static truth table row"
+          }
+        ];
+        var mi = 0;
+        function showM() {
+          document.getElementById("l10-m-q").textContent = mq[mi].q;
+          var box = document.getElementById("l10-m-btns");
+          box.innerHTML = "";
+          [mq[mi].a, mq[mi].wrong].sort(function () {
+            return Math.random() - 0.5;
+          }).forEach(function (label) {
+            var b = document.createElement("button");
+            b.type = "button";
+            b.className = "btn" + (label === mq[mi].a ? " btn-primary" : "");
+            b.textContent = label;
+            b.addEventListener("click", function () {
+              document.getElementById("l10-m-fb").textContent =
+                label === mq[mi].a ? "Good match." : "Think again — what artifact answers that question?";
+            });
+            box.appendChild(b);
+          });
+        }
+        document.getElementById("l10-m-next").addEventListener("click", function () {
+          mi = (mi + 1) % mq.length;
+          showM();
+        });
+        showM();
+      })();
+    </script>
+  </body>
+</html>

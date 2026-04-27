@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CSE-050 · Lecture 8 · HDL I</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700&family=JetBrains+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../../styles/course-lecture.css" />
+    <style>
+      :root {
+        --lecture-accent: #06b6d4;
+      }
+      pre.hdl-snippet {
+        font-family: "JetBrains Mono", monospace;
+        font-size: 0.82rem;
+        padding: 1rem;
+        border-radius: 8px;
+        background: var(--color-surface-raised);
+        border: 1px solid var(--color-border);
+        overflow-x: auto;
+      }
+    </style>
+  </head>
+  <body>
+    <a class="lecture-skip" href="#main">Skip to lesson content</a>
+    <header class="lecture-header">
+      <div class="lecture-header-inner">
+        <nav class="lecture-breadcrumb" aria-label="Breadcrumb">
+          <a href="../../../curriculum/course-catalog.md">Curriculum</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-050/syllabus.md">CSE-050</a>
+          · Lecture 8
+        </nav>
+        <div class="lecture-title-block">
+          <h1>Lecture 8 — HDL I: modules, combinational modeling, testbenches, waveforms</h1>
+          <p class="lecture-meta">Digital Logic &amp; Design · Online · Interactive</p>
+        </div>
+      </div>
+    </header>
+    <main id="main" class="lecture-main">
+      <nav class="lecture-pager">
+        <a href="lecture-07.html">← L7</a>
+        <span class="muted">L8 / 10</span>
+        <a href="lecture-09.html">L9 →</a>
+      </nav>
+
+      <section class="lecture-spine" aria-labelledby="lecture-spine-8">
+        <h2 id="lecture-spine-8">Lecture spine</h2>
+        <p class="lecture-spine-source">
+          Mirrors the expanded outline in
+          <a href="../../../curriculum/courses/CSE-050/lectures.md"><code>CSE-050/lectures.md</code></a>
+          (<strong>Lecture 8</strong> — HDL I: modules, combinational modeling, testbenches, waveforms).
+        </p>
+        <p class="lecture-builds-on">
+          <strong>Builds on:</strong> L7 (need executable model); prior lectures (logic blocks). <em>Assumes:</em> programming discipline (<code>CSE-010</code>). <em>Mini-bridge:</em> schematic symbol ↔ <strong>module</strong> interface.
+        </p>
+        <h3 class="teachable-lines-heading">Teachable lines (12)</h3>
+        <ol class="teachable-lines">
+          <li>Position <strong>Verilog/SystemVerilog</strong> as <strong>languages for describing hardware structure and behavior</strong>—syntax is secondary to <strong>discipline</strong> (some courses allow VHDL—adjust locally).</li>
+          <li>Teach <strong>module boundaries</strong>: ports (<code>input/output/inout</code>), parameters for widths—mirror hierarchical blocks on paper.</li>
+          <li>Differentiate <strong>continuous assignment</strong> (<code>assign</code>) vs <strong>procedural blocks</strong> (<code>always</code>) at high level—students must know what implies <strong>combinational</strong> vs <strong>sequential</strong> intent (details sharpen in L9).</li>
+          <li>Write <strong><code>always_comb</code></strong> / <code>always @(*)</code> <strong>combinational</strong> blocks with <strong>complete assignments</strong> or <strong>default</strong> arms—avoid accidental latches (preview Lecture 9 deep dive).</li>
+          <li>Model <strong>simple sequential</strong> elements initially using <strong>nonblocking assignments</strong> (<code>&lt;=</code>) in <strong><code>always_ff @(posedge clk)</code></strong> — single-clock style only at first.</li>
+          <li>Construct <strong>testbench</strong> anatomy: clock generator (<code>forever</code>), stimulus threads, <strong>self-checking</strong> compares, <code>$finish</code>.</li>
+          <li>Run simulation; interpret <strong>waveform viewers</strong>: correlate signals with predicted truth tables / FSM traces.</li>
+          <li>Reinforce <strong>time scales</strong> (<code>timescale</code>) as documentation—precision vs confusion.</li>
+          <li>State <strong>simulation ≠ synthesis</strong>: <strong>delay lines</strong> <code>#</code>, initial blocks for TB-only, etc.</li>
+          <li>Exercise: <strong>2-bit synchronous counter</strong>—predict waveform, simulate, reconcile—first full loop experience.</li>
+          <li>Debugging habits: <strong>iverilog / verilator / vendor sim</strong>—pick one stack consistently in labs.</li>
+          <li>Misconceptions: “<code>reg</code> means hardware register”; “always_ff runs like a software function call stack.”</li>
+        </ol>
+      </section>
+
+      <p class="lead-in">
+        HDL is not “another C”: it describes <strong>parallel hardware</strong>. Modules mirror hierarchy; testbenches drive
+        <strong>time</strong>; waveforms are your printf.
+      </p>
+
+      <aside class="lecture-outline" aria-labelledby="outline-heading">
+        <h2 id="outline-heading">On this page</h2>
+        <ol>
+          <li><a href="#l8-a">Module + TB diagram</a></li>
+          <li><a href="#l8-b">Combinational vs sequential quiz</a></li>
+          <li><a href="#l8-c">Counter waveform prediction</a></li>
+          <li><a href="#l8-recap">Recap</a></li>
+        </ol>
+      </aside>
+
+      <div class="lecture-warmup">
+        <h2 id="l8-a">Modules and testbenches</h2>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 160" role="img" aria-labelledby="l8tb-title">
+            <title id="l8tb-title">DUT inside TB</title>
+            <rect x="220" y="48" width="160" height="72" rx="12" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <text x="300" y="92" text-anchor="middle" fill="var(--color-text)" font-size="13">DUT</text>
+            <rect x="48" y="56" width="120" height="56" rx="10" fill="var(--color-surface-raised)" stroke="var(--color-border)" stroke-width="1.5" />
+            <text x="108" y="88" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">clk gen</text>
+            <rect x="392" y="56" width="120" height="56" rx="10" fill="var(--color-surface-raised)" stroke="var(--color-border)" stroke-width="1.5" />
+            <text x="452" y="88" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">checker</text>
+            <path d="M 168 84 L 216 84" stroke="var(--color-text-muted)" stroke-width="2" />
+            <path d="M 380 84 L 388 84" stroke="var(--color-text-muted)" stroke-width="2" />
+          </svg>
+          <figcaption>Stimulus + self-check compares expected vs sampled signals.</figcaption>
+        </figure>
+
+        <pre class="hdl-snippet"><span style="color:#94a3b8">// Structural flavor — ports are contracts</span>
+module add_one (
+  input  logic [7:0] x,
+  output logic [7:0] y
+);
+  assign y = x + 8'd1;
+endmodule</pre>
+
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 90" role="img" aria-labelledby="l8wv-title">
+            <title id="l8wv-title">Waveform rows</title>
+            <text x="40" y="36" fill="var(--color-text-muted)" font-size="11">clk</text>
+            <path d="M 100 32 h 40 v 16 h 40 v -16 h 40 v 16 h 40" fill="none" stroke="var(--lecture-accent)" stroke-width="2" />
+            <text x="40" y="68" fill="var(--color-text-muted)" font-size="11">q</text>
+            <path d="M 100 64 h 80 v 16 h 80" fill="none" stroke="var(--color-text)" stroke-width="2" />
+          </svg>
+          <figcaption>Align edges mentally — mismatches debug faster than staring at sources alone.</figcaption>
+        </figure>
+
+        <h2 id="l8-b">Classify modeling intent</h2>
+        <div class="interactive-card" role="region" aria-labelledby="l8-cl-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="l8-cl-title">Which style?</h3>
+            <span class="interactive-badge">Quiz</span>
+          </div>
+          <p id="l8-cl-q" style="margin-top: 0"></p>
+          <div class="btn-group">
+            <button type="button" class="btn btn-primary" id="l8-cl-comb">Combinational</button>
+            <button type="button" class="btn" id="l8-cl-seq">Sequential (clocked)</button>
+          </div>
+          <p class="interactive-hint" id="l8-cl-fb" aria-live="polite"></p>
+          <button type="button" class="btn" id="l8-cl-next">Next</button>
+        </div>
+
+        <h2 id="l8-c">2-bit counter mental model</h2>
+        <div class="interactive-card" role="region" aria-labelledby="l8-ct-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="l8-ct-title">Toggle prediction</h3>
+            <span class="interactive-badge">00→01→10→11</span>
+          </div>
+          <p style="margin-top: 0">
+            Reset to 00. Each clock increments (mod 4). After <strong>3</strong> rising edges, output = ?
+          </p>
+          <div class="btn-group">
+            <button type="button" class="btn" data-ct="0">00</button>
+            <button type="button" class="btn" data-ct="1">01</button>
+            <button type="button" class="btn" data-ct="2">10</button>
+            <button type="button" class="btn btn-primary" data-ct="3">11</button>
+          </div>
+          <p class="interactive-hint" id="l8-ct-fb" aria-live="polite"></p>
+        </div>
+
+        <div class="checkpoint" role="region" aria-label="Sim syn">
+          <h3>Checkpoint</h3>
+          <p><code>#delay</code> in an assign for lab play—synthesis for class projects usually?</p>
+          <div class="btn-group">
+            <button type="button" class="btn btn-primary" data-check="l8ds" data-choice="right">TB-only / not for synthesis</button>
+            <button type="button" class="btn" data-check="l8ds" data-choice="wrong">Required for FPGA maps</button>
+          </div>
+          <p class="feedback info visible" id="fb-l8ds" style="margin-top: 0.75rem"></p>
+        </div>
+      </div>
+
+      <section id="l8-recap" class="lecture-recap">
+        <h2>Recap</h2>
+        <ul>
+          <li><code>assign</code> vs <code>always_ff</code> carry different guarantees.</li>
+          <li>Simulation time advances in steps; hardware is parallel.</li>
+          <li>Always inspect waveforms when behavior surprises you.</li>
+        </ul>
+        <p style="margin: 1rem 0 0; font-size: 0.9rem; color: var(--color-text-muted)">
+          Next: <a href="lecture-09.html">Lecture 9</a> — synthesizable style.
+        </p>
+      </section>
+
+      <nav class="lecture-pager">
+        <a href="lecture-07.html">← L7</a>
+        <a href="lecture-09.html">L9 →</a>
+      </nav>
+      <footer class="lecture-footer">
+        <p><a href="index.html">all lectures</a></p>
+      </footer>
+    </main>
+    <script>
+      (function () {
+        function wireCheckpoint(id, ok, bad) {
+          var fb = document.getElementById("fb-" + id);
+          if (!fb) return;
+          document.querySelectorAll('[data-check="' + id + '"]').forEach(function (b) {
+            b.addEventListener("click", function () {
+              var good = b.getAttribute("data-choice") === "right";
+              fb.className = "feedback " + (good ? "success" : "info") + " visible";
+              fb.textContent = good ? ok : bad;
+            });
+          });
+        }
+        wireCheckpoint(
+          "l8ds",
+          "Delays are simulation artifacts — synthesis targets timing closure differently.",
+          "Tools ignore or reject delay in synthesizable RTL depending on style."
+        );
+
+        var qs = [
+          {
+            q: "`always_comb` block that fully assigns `y` from inputs only.",
+            comb: true
+          },
+          {
+            q: "`always_ff @(posedge clk)` updating `q <= d`.",
+            comb: false
+          },
+          {
+            q: "`assign y = a & b;`",
+            comb: true
+          }
+        ];
+        var qi = 0;
+        function showCl() {
+          document.getElementById("l8-cl-q").textContent = qs[qi].q;
+          document.getElementById("l8-cl-fb").textContent = "";
+        }
+        document.getElementById("l8-cl-next").addEventListener("click", function () {
+          qi = (qi + 1) % qs.length;
+          showCl();
+        });
+        document.getElementById("l8-cl-comb").addEventListener("click", function () {
+          var ok = qs[qi].comb;
+          document.getElementById("l8-cl-fb").textContent = ok ? "Yes." : "This one needs ff logic.";
+        });
+        document.getElementById("l8-cl-seq").addEventListener("click", function () {
+          var ok = !qs[qi].comb;
+          document.getElementById("l8-cl-fb").textContent = ok ? "Yes." : "Try the other bucket.";
+        });
+        showCl();
+
+        document.querySelectorAll("[data-ct]").forEach(function (b) {
+          b.addEventListener("click", function () {
+            var v = b.getAttribute("data-ct");
+            document.getElementById("l8-ct-fb").textContent =
+              v === "3" ? "3 ticks from 00 → 01 → 10 → 11 — correct." : "Count three rising edges from 00.";
+          });
+        });
+      })();
+    </script>
+  </body>
+</html>

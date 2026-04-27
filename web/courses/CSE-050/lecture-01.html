@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CSE-050 · Lecture 1 · Why digital?</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700&family=JetBrains+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../../styles/course-lecture.css" />
+    <style>
+      :root {
+        --lecture-accent: #06b6d4;
+      }
+      .nm-bar {
+        position: relative;
+        height: 56px;
+        border-radius: 8px;
+        background: linear-gradient(
+          90deg,
+          #0f172a 0%,
+          #1e293b 22%,
+          #334155 45%,
+          #475569 50%,
+          #334155 55%,
+          #1e293b 78%,
+          #0f172a 100%
+        );
+        margin: 0.75rem 0;
+        overflow: hidden;
+      }
+      .nm-zone {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        opacity: 0.35;
+      }
+      .nm-sample {
+        position: absolute;
+        top: 4px;
+        bottom: 4px;
+        width: 6px;
+        margin-left: -3px;
+        border-radius: 3px;
+        background: var(--lecture-accent);
+        box-shadow: 0 0 12px rgba(6, 182, 212, 0.9);
+      }
+      .interactive-card-nm .slider-row {
+        margin-top: 0.5rem;
+      }
+    </style>
+  </head>
+  <body>
+    <a class="lecture-skip" href="#main">Skip to lesson content</a>
+
+    <header class="lecture-header">
+      <div class="lecture-header-inner">
+        <nav class="lecture-breadcrumb" aria-label="Breadcrumb">
+          <a href="../../../curriculum/course-catalog.md">Curriculum</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-050/syllabus.md">CSE-050</a>
+          · Lecture 1
+        </nav>
+        <div class="lecture-title-block">
+          <h1>Lecture 1 — Why digital? Bits, wires, and the abstraction ladder</h1>
+          <p class="lecture-meta">Digital Logic &amp; Design · Online · Interactive</p>
+        </div>
+      </div>
+    </header>
+
+    <main id="main" class="lecture-main">
+      <nav class="lecture-pager" aria-label="Lecture navigation">
+        <span class="muted">CSE-050 · L1 / 10</span>
+        <span class="muted">Start</span>
+        <a href="lecture-02.html">Lecture 2 →</a>
+      </nav>
+
+      <section class="lecture-spine" aria-labelledby="lecture-spine-1">
+        <h2 id="lecture-spine-1">Lecture spine</h2>
+        <p class="lecture-spine-source">
+          Mirrors the expanded outline in
+          <a href="../../../curriculum/courses/CSE-050/lectures.md"><code>CSE-050/lectures.md</code></a>
+          (<strong>Lecture 1</strong> — Why digital? Bits, wires, and the abstraction ladder).
+        </p>
+        <p class="lecture-builds-on">
+          <strong>Builds on:</strong> None (course entry). <em>Assumes:</em> high-school algebra; comfort with “function” and “variable” from programming (<code>CSE-010</code> helpful). No prior electronics required.
+        </p>
+        <h3 class="teachable-lines-heading">Teachable lines (12)</h3>
+        <ol class="teachable-lines">
+          <li>Motivate <strong>analog continuity</strong> vs <strong>digital discreteness</strong>: we choose a small set of interpreted levels so circuits are <strong>noise-tolerant</strong> and specifications can be crisp.</li>
+          <li>Explain a <strong>wire over time</strong>: voltage is the physical quantity; <strong>logic levels</strong> HIGH/LOW are interpretation rules agreed by designers.</li>
+          <li>Define <strong>noise margin</strong> qualitatively: allowed variation around interpreted thresholds before mis-decoding—why digital systems “scale” despite imperfect wires.</li>
+          <li>Separate <strong>bit</strong> (information symbol 0/1, independent of volts) from <strong>logic level</strong> (physical encoding on a node at a sample time).</li>
+          <li>Present the <strong>abstraction ladder</strong>: physics → devices → gates → combinational/sequential blocks → RTL/HDL → ISA / processor (preview only)—each layer hides detail below but must remain consistent with contracts above.</li>
+          <li>State that <strong>gates are not delay-free</strong>; introduce <strong>propagation delay</strong> as “output settles after inputs” and why later lectures need <strong>timing analysis</strong>.</li>
+          <li>Preview <strong>meta-stability</strong> in one sentence: sampling an <strong>async</strong> signal at a clock edge can leave a latch/FF in a <strong>metastable</strong> condition; real systems use <strong>synchronizers</strong>—full treatment in Lectures 4–5.</li>
+          <li>Connect <strong>sampling / discretization</strong> mindset to signals courses (<code>CSE-180</code>): bit streams in time resemble sampling without replacing that course’s math.</li>
+          <li>Frame <strong>disciplined modeling</strong>: draw schematics or write HDL <strong>before</strong> random breadboard changes—reproducibility beats “it works once on the bench.”</li>
+          <li>Ethics / safety primer: hardware controls real energy; <strong>explicit fail-safe</strong> thinking and documentation matter as in <code>CSE-260</code> / professional practice.</li>
+          <li>Name the <strong>course arc</strong>: combinational reasoning → sequential + FSM → datapath/control → HDL simulation/synthesis literacy.</li>
+          <li>Close with “<strong>what to bring next class</strong>”: Boolean laws + truth tables (Lecture 2), pencil-and-paper comfort with small tables.</li>
+        </ol>
+      </section>
+
+      <p class="lead-in">
+        Physical wires carry <strong>voltages</strong> that vary continuously and pick up noise. Digital design chooses a
+        small set of <strong>interpreted levels</strong> so circuits stay reliable despite imperfect physics—and then
+        stacks <strong>abstractions</strong> so we can reason about processors without drawing transistors every time.
+      </p>
+
+      <div class="grounding-box lecture-segment-map">
+        <h3>How this lecture is structured</h3>
+        <p style="margin: 0">
+          Segments <strong>A–F</strong> match
+          <a href="../../../curriculum/courses/CSE-050/lectures.md"><code>lectures.md</code> → Lecture 1</a>.
+          Expect several <strong>figures</strong> plus <strong>hands-on panels</strong> before misconceptions and recap.
+        </p>
+      </div>
+
+      <aside class="lecture-outline" aria-labelledby="outline-heading">
+        <h2 id="outline-heading">On this page</h2>
+        <ol>
+          <li>
+            <a href="#l1-seg-a"><span class="outline-seg">A</span> Analog vs digital choice</a>
+          </li>
+          <li>
+            <a href="#l1-seg-b"><span class="outline-seg">B</span> Noise margins</a>
+          </li>
+          <li>
+            <a href="#l1-seg-c"><span class="outline-seg">C</span> Abstraction ladder</a>
+          </li>
+          <li>
+            <a href="#l1-seg-d"><span class="outline-seg">D</span> Delay &amp; sampling preview</a>
+          </li>
+          <li>
+            <a href="#l1-seg-e"><span class="outline-seg">E</span> Habits &amp; safety</a>
+          </li>
+          <li>
+            <a href="#l1-interactive"><span class="outline-seg">★</span> Interactive labs</a>
+          </li>
+          <li><a href="#l1-seg-f">Misconceptions &amp; recap</a></li>
+        </ol>
+      </aside>
+
+      <div id="c-warmup" class="lecture-warmup">
+        <h2>Start here — from volts to bits</h2>
+
+        <h3 id="l1-seg-a">Segment A — Analog world, digital decision</h3>
+
+        <h4 class="segment-subhead" id="l1-a1">A1 — Continuous voltage vs discrete interpretation</h4>
+        <p>
+          At any instant a node has a <strong>real voltage</strong>. <strong>Digital abstraction</strong> declares which
+          ranges count as <strong>logic 0</strong> and <strong>logic 1</strong> for a given family (TTL, CMOS core, IO
+          bank, …). Between those bands lies a <strong>forbidden or undefined</strong> region we avoid except during
+          transitions.
+        </p>
+
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 140" role="img" aria-labelledby="l1wire-title">
+            <title id="l1wire-title">Wire voltage over time with logic bands</title>
+            <defs>
+              <marker id="l1mk" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <polygon points="0 0, 8 4, 0 8" fill="var(--lecture-accent)" />
+              </marker>
+            </defs>
+            <rect x="40" y="36" width="140" height="72" rx="8" fill="rgba(6,182,212,0.15)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="210" y="72" width="140" height="36" rx="8" fill="rgba(148,163,184,0.25)" stroke="var(--color-border)" stroke-width="1.2" />
+            <rect x="380" y="36" width="140" height="72" rx="8" fill="rgba(6,182,212,0.15)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <path
+              d="M 60 108 Q 140 44 220 72 T 420 54 T 500 90"
+              fill="none"
+              stroke="var(--color-text)"
+              stroke-width="2"
+              marker-end="url(#l1mk)"
+            />
+            <g class="diagram-labels">
+              <text x="110" y="28" text-anchor="middle" fill="var(--color-text)" font-size="12">Valid LOW band</text>
+              <text x="280" y="28" text-anchor="middle" fill="var(--color-text-muted)" font-size="12">Undefined / transition</text>
+              <text x="450" y="28" text-anchor="middle" fill="var(--color-text)" font-size="12">Valid HIGH band</text>
+              <text x="280" y="126" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">
+                Sketch: noisy edges still decode if margins hold
+              </text>
+            </g>
+          </svg>
+          <figcaption>
+            One wire over time: the squiggle is still analog underneath; interpreters only see 0/1 once levels are stable
+            inside agreed bands.
+          </figcaption>
+        </figure>
+
+        <div class="checkpoint" role="region" aria-label="Checkpoint bands">
+          <h3>Checkpoint — levels</h3>
+          <p>If a receiver reads “undefined” while a transmitter intended a stable 1, which single factor is most often blamed first?</p>
+          <div class="btn-group">
+            <button type="button" class="btn" data-check="l1q1" data-choice="wrong">The compiler optimization level</button>
+            <button type="button" class="btn btn-primary" data-check="l1q1" data-choice="right">
+              Noise / threshold / margin budget (physical + timing)
+            </button>
+            <button type="button" class="btn" data-check="l1q1" data-choice="wrong">Using too few registers in HDL</button>
+          </div>
+          <p class="feedback info visible" id="fb-l1q1" style="margin-top: 0.75rem"></p>
+        </div>
+
+        <h3 id="l1-seg-b">Segment B — Noise margins (interactive)</h3>
+
+        <h4 class="segment-subhead" id="l1-b1">B1 — Interpretation survives imperfect physics</h4>
+        <p>
+          <strong>Noise margin</strong> is slack: how much voltage noise can superimpose on a nominal <strong>HIGH</strong>
+          or <strong>LOW</strong> before the receiver mis-decodes. The toy model below uses normalized 0…1 “Vdd”. Green bands are <strong>safe 0 / 1</strong>; the gray
+          middle is <strong>ambiguous</strong>. Resample with different noise amplitudes to see when decoding becomes unreliable.
+        </p>
+
+        <div class="interactive-card interactive-card-nm" role="region" aria-labelledby="l1-nm-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="l1-nm-title">Noise margin lab</h3>
+            <span class="interactive-badge">Sliders + resample</span>
+          </div>
+          <p style="margin-top: 0; font-size: 0.95rem">
+            Intended bit:
+            <button type="button" class="btn btn-primary" id="l1-intent-0" style="margin-right: 0.35rem">Send 0</button>
+            <button type="button" class="btn btn-primary" id="l1-intent-1">Send 1</button>
+          </p>
+          <div class="slider-row">
+            <label for="l1-noise">Noise amplitude (normalized) <span class="value-pill" id="l1-noise-out">0.06</span></label>
+            <input type="range" id="l1-noise" min="0" max="0.35" step="0.01" value="0.06" />
+          </div>
+          <div class="nm-bar" id="l1-nm-bar" aria-hidden="true">
+            <div class="nm-zone" id="l1-zone-low" style="left: 0%; width: 22%; background: #22c55e"></div>
+            <div class="nm-zone" id="l1-zone-high" style="left: 78%; width: 22%; background: #22c55e"></div>
+            <div class="nm-sample" id="l1-sample" style="left: 15%"></div>
+          </div>
+          <p class="formula-live" id="l1-nm-readout" aria-live="polite"></p>
+          <button type="button" class="btn" id="l1-resample">Resample noise</button>
+          <p class="interactive-hint">
+            Teaching point: widen the gray band or crank noise until hits land in the forbidden zone—then “digital” fails.
+          </p>
+        </div>
+
+        <h3 id="l1-seg-c">Segment C — Abstraction ladder</h3>
+
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 260" role="img" aria-labelledby="l1lad-title">
+            <title id="l1lad-title">Abstraction ladder from physics to ISA</title>
+            <defs>
+              <marker id="l1lad-a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <polygon points="0 0, 8 4, 0 8" fill="var(--lecture-accent)" />
+              </marker>
+            </defs>
+            <rect x="80" y="16" width="400" height="36" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="80" y="60" width="400" height="36" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="80" y="104" width="400" height="36" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="80" y="148" width="400" height="36" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="80" y="192" width="400" height="36" rx="8" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <line x1="280" y1="228" x2="280" y2="248" stroke="var(--color-border)" stroke-width="1.5" marker-end="url(#l1lad-a)" />
+            <text x="320" y="242" fill="var(--color-text-muted)" font-size="10">preview only this week</text>
+            <g class="diagram-labels">
+              <text x="280" y="38" text-anchor="middle" fill="var(--color-text)" font-size="12">Physics &amp; devices (E fields, MOS as switch)</text>
+              <text x="280" y="82" text-anchor="middle" fill="var(--color-text)" font-size="12">Gates &amp; wiring (timing + fan-out)</text>
+              <text x="280" y="126" text-anchor="middle" fill="var(--color-text)" font-size="12">Combinational / sequential blocks (registers, FSMs)</text>
+              <text x="280" y="170" text-anchor="middle" fill="var(--color-text)" font-size="12">RTL in HDL (simulate &amp; synthesize)</text>
+              <text x="280" y="214" text-anchor="middle" fill="var(--color-text)" font-size="13">ISA / processor contracts → CSE-090</text>
+            </g>
+          </svg>
+          <figcaption>
+            Each layer hides detail underneath but must honor contracts upward—same spirit as APIs in software, with timing
+            budgets instead of milliseconds alone.
+          </figcaption>
+        </figure>
+
+        <div class="interactive-card" role="region" aria-labelledby="l1-layer-quiz-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="l1-layer-quiz-title">Which layer answers this question?</h3>
+            <span class="interactive-badge">Quiz</span>
+          </div>
+          <p id="l1-layer-q" style="margin-top: 0"></p>
+          <div class="btn-group" id="l1-layer-btns"></div>
+          <p class="interactive-hint" id="l1-layer-fb" aria-live="polite"></p>
+          <button type="button" class="btn" id="l1-layer-next">Next question</button>
+        </div>
+
+        <h3 id="l1-seg-d">Segment D — Delay and sampling preview</h3>
+        <p>
+          Gates are <strong>not</strong> zero-delay: outputs settle after inputs stabilize. Later lectures turn that fact
+          into <strong>critical paths</strong>, <strong>setup/hold</strong>, and <strong>synchronizers</strong>. For now:
+          whenever a <strong>clocked</strong> element samples a signal that is still changing or sitting in the forbidden
+          band, you risk <strong>meta-stability</strong>—the reason async inputs get a two-flip-flop synchronizer in
+          disciplined designs.
+        </p>
+
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 160" role="img" aria-labelledby="l1meta-title">
+            <title id="l1meta-title">Async input through synchronizer chain</title>
+            <rect x="40" y="56" width="72" height="48" rx="8" fill="var(--color-surface-raised)" stroke="var(--color-border)" stroke-width="1.5" />
+            <rect x="152" y="56" width="72" height="48" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <rect x="264" y="56" width="72" height="48" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <rect x="376" y="56" width="72" height="48" rx="8" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <line x1="112" y1="80" x2="148" y2="80" stroke="var(--color-text-muted)" stroke-width="2" />
+            <line x1="224" y1="80" x2="260" y2="80" stroke="var(--color-text-muted)" stroke-width="2" />
+            <line x1="336" y1="80" x2="372" y2="80" stroke="var(--color-text-muted)" stroke-width="2" />
+            <g class="diagram-labels">
+              <text x="76" y="48" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">Async in</text>
+              <text x="188" y="48" text-anchor="middle" fill="var(--color-text)" font-size="11">FF</text>
+              <text x="300" y="48" text-anchor="middle" fill="var(--color-text)" font-size="11">FF</text>
+              <text x="412" y="48" text-anchor="middle" fill="var(--color-text)" font-size="11">Clean-ish out</text>
+              <text x="240" y="132" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">
+                Lectures 4–5 deepen timing; goal today: name the problem
+              </text>
+            </g>
+          </svg>
+          <figcaption>
+            Cartoon synchronizer: latency buys probability—MTBF improves as you wait more cycles between domains.
+          </figcaption>
+        </figure>
+
+        <h3 id="l1-seg-e">Segment E — Habits, documentation, safety</h3>
+        <p>
+          Treat schematics and HDL like source code: <strong>interfaces</strong>, <strong>assumptions</strong>, and
+          <strong>revision history</strong> prevent one-off bench hacks from becoming mystery hardware. Energy delivery and
+          I/O pins have real-world consequences—pair technical caution with <code>CSE-260</code> conversations about
+          responsibility.
+        </p>
+
+        <h3 id="l1-interactive">Integrated skill — classify observations</h3>
+        <p style="font-size: 0.95rem; color: var(--color-text-muted)">
+          Drag nothing here—just click the best bucket. This rehearses vocabulary before `CSE-090` mixes ISA and
+          microarchitecture casually.
+        </p>
+        <div class="checkpoint" role="region" aria-label="Layer classify">
+          <p><strong>Scenario:</strong> Two laptops implement the same ISA but different branch predictors—benchmarks diverge.</p>
+          <div class="btn-group">
+            <button type="button" class="btn" data-check="l1q2" data-choice="wrong">ISA difference</button>
+            <button type="button" class="btn btn-primary" data-check="l1q2" data-choice="right">Microarchitecture difference</button>
+            <button type="button" class="btn" data-check="l1q2" data-choice="wrong">Assembler syntax difference</button>
+          </div>
+          <p class="feedback info visible" id="fb-l1q2" style="margin-top: 0.75rem"></p>
+        </div>
+      </div>
+
+      <section id="l1-seg-f" class="lecture-recap">
+        <h2>Misconceptions &amp; recap</h2>
+        <div class="misconception-box" style="margin-top: 0">
+          <h3>“Digital means noise doesn’t matter.”</h3>
+          <p>
+            Margins exist because noise absolutely exists—digital is engineered tolerance, not magic isolation from physics.
+          </p>
+        </div>
+        <div class="misconception-box">
+          <h3>“HDL executes like a script top to bottom.”</h3>
+          <p>
+            Simulation steps time; synthesized hardware runs <strong>parallel</strong> structural facts—mental model shifts in Lecture 8.
+          </p>
+        </div>
+        <ul style="margin-top: 1rem">
+          <li>Separate <strong>bit</strong> (information) from <strong>level</strong> (physical encoding).</li>
+          <li>Name the abstraction layer before debating a bug: physics vs RTL vs ISA policy.</li>
+          <li>Bring Boolean fluency next lecture: truth tables + laws before gates-as-icons drill.</li>
+        </ul>
+        <p style="margin: 1rem 0 0; font-size: 0.9rem; color: var(--color-text-muted)">
+          Next: <a href="lecture-02.html">Lecture 2</a> — Boolean algebra.
+        </p>
+      </section>
+
+      <nav class="lecture-pager" aria-label="Lecture navigation bottom">
+        <span class="muted">Lecture 1</span>
+        <a href="lecture-02.html">Lecture 2 →</a>
+      </nav>
+
+      <footer class="lecture-footer">
+        <p>
+          <a href="../../../curriculum/courses/CSE-050/syllabus.md">CSE-050 syllabus</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-050/lectures.md">topics</a>
+          ·
+          <a href="index.html">All web lectures</a>
+        </p>
+      </footer>
+    </main>
+
+    <script>
+      (function () {
+        function wireCheckpoint(id, ok, bad) {
+          var fb = document.getElementById("fb-" + id);
+          if (!fb) return;
+          document.querySelectorAll('[data-check="' + id + '"]').forEach(function (b) {
+            b.addEventListener("click", function () {
+              var good = b.getAttribute("data-choice") === "right";
+              fb.className = "feedback " + (good ? "success" : "info") + " visible";
+              fb.textContent = good ? ok : bad;
+            });
+          });
+        }
+        wireCheckpoint(
+          "l1q1",
+          "Right — physical interpretation and timing margins sit below software tooling concerns.",
+          "Try again: think voltage noise, thresholds, settle time."
+        );
+        wireCheckpoint(
+          "l1q2",
+          "Correct — branch prediction is an implementation detail; ISA-level programs remain defined by ISA rules.",
+          "Predictors live in microarchitecture, not in the ISA manual’s user-visible semantics."
+        );
+
+        /* Noise margin toy */
+        var intent = 0;
+        var noiseEl = document.getElementById("l1-noise");
+        var noiseOut = document.getElementById("l1-noise-out");
+        var sampleEl = document.getElementById("l1-sample");
+        var readout = document.getElementById("l1-nm-readout");
+
+        function clamp(x, lo, hi) {
+          return Math.min(hi, Math.max(lo, x));
+        }
+
+        function decode(pos) {
+          var lowMax = 0.22;
+          var highMin = 0.78;
+          if (pos <= lowMax) return { sym: "0", ok: true };
+          if (pos >= highMin) return { sym: "1", ok: true };
+          return { sym: "?", ok: false };
+        }
+
+        function resample() {
+          var n = parseFloat(noiseEl.value);
+          var mu = intent === 0 ? 0.08 : 0.92;
+          var r = (Math.random() + Math.random() + Math.random() + Math.random()) / 4 - 0.5;
+          var pos = clamp(mu + r * n * 2.2, 0, 1);
+          sampleEl.style.left = pos * 100 + "%";
+          var d = decode(pos);
+          readout.innerHTML =
+            "Sample position (normalized) ≈ <strong>" +
+            pos.toFixed(3) +
+            "</strong> → decoded <strong>" +
+            d.sym +
+            "</strong>" +
+            (d.ok ? "" : " <span style='color:#f97316'>(ambiguous band — unreliable)</span>");
+        }
+
+        document.getElementById("l1-intent-0").addEventListener("click", function () {
+          intent = 0;
+          resample();
+        });
+        document.getElementById("l1-intent-1").addEventListener("click", function () {
+          intent = 1;
+          resample();
+        });
+        noiseEl.addEventListener("input", function () {
+          noiseOut.textContent = parseFloat(noiseEl.value).toFixed(2);
+          resample();
+        });
+        document.getElementById("l1-resample").addEventListener("click", resample);
+        resample();
+
+        /* Layer quiz */
+        var layerQs = [
+          {
+            q: "Who defines what the instruction `add` means to user-level software?",
+            opts: [
+              { t: "ISA manual / architecture contract", ok: true },
+              { t: "Cache size chosen by the vendor", ok: false },
+              { t: "Operating system scheduler", ok: false }
+            ]
+          },
+          {
+            q: "Who primarily decides branch predictor table size seen by benchmarks?",
+            opts: [
+              { t: "Microarchitecture team / implementation", ok: true },
+              { t: "Linker script", ok: false },
+              { t: "ABI document only", ok: false }
+            ]
+          },
+          {
+            q: "Who maps virtual pages to DRAM frames for a user process?",
+            opts: [
+              { t: "Operating system policy on top of ISA mechanisms", ok: true },
+              { t: "AND gate catalog", ok: false },
+              { t: "Verilog always block alone", ok: false }
+            ]
+          }
+        ];
+        var li = 0;
+        var lq = document.getElementById("l1-layer-q");
+        var lf = document.getElementById("l1-layer-fb");
+        var lb = document.getElementById("l1-layer-btns");
+
+        function showLayer() {
+          lf.textContent = "";
+          var item = layerQs[li];
+          lq.textContent = item.q;
+          lb.innerHTML = "";
+          item.opts.forEach(function (o, idx) {
+            var btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "btn" + (idx === 0 ? " btn-primary" : "");
+            btn.textContent = o.t;
+            btn.addEventListener("click", function () {
+              lf.textContent = o.ok ? "Yes — that matches the ladder narrative." : "Not quite — review Segment C.";
+              lf.style.color = o.ok ? "var(--color-success, #22c55e)" : "var(--color-text-muted)";
+            });
+            lb.appendChild(btn);
+          });
+        }
+        document.getElementById("l1-layer-next").addEventListener("click", function () {
+          li = (li + 1) % layerQs.length;
+          showLayer();
+        });
+        showLayer();
+      })();
+    </script>
+  </body>
+</html>

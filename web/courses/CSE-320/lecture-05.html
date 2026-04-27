@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CSE-320 · Lecture 5 · Memory hierarchy</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../../styles/course-lecture.css" />
+    <style>
+      :root {
+        --lecture-accent: #86efac;
+      }
+    </style>
+  </head>
+  <body>
+    <a class="lecture-skip" href="#main">Skip to lesson content</a>
+    <header class="lecture-header">
+      <div class="lecture-header-inner">
+        <nav class="lecture-breadcrumb" aria-label="Breadcrumb">
+          <a href="../../../curriculum/course-catalog.md">Curriculum</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-320/syllabus.md">CSE-320</a>
+          · Lecture 5
+        </nav>
+        <div class="lecture-title-block">
+          <h1>Lecture 5 — Memory hierarchy deep dive</h1>
+          <p class="lecture-meta">Computer Architecture · Online · Interactive</p>
+        </div>
+      </div>
+    </header>
+
+    <main id="main" class="lecture-main">
+      <nav class="lecture-pager" aria-label="Lecture navigation">
+        <a href="lecture-04.html">← Lecture 4</a>
+        <span class="muted">CSE-320 · L5 / 10</span>
+        <a href="lecture-06.html">Lecture 6 →</a>
+      </nav>
+
+                        <section class="lecture-spine" aria-labelledby="lecture-spine-5">
+        <h2 id="lecture-spine-5">Lecture spine</h2>
+        <p class="lecture-spine-source">
+          Mirrors the expanded outline in
+          <a href="../../../curriculum/courses/CSE-320/lectures.md"><code>CSE-320/lectures.md</code></a>
+          (<strong>Lecture 5</strong> — Memory hierarchy deep dive).
+        </p>
+        <p class="lecture-builds-on">
+          <strong>Builds on:</strong> <code>CSE-090</code> caches intro; locality concepts <code>CSE-110</code>.
+        </p>
+        <h3 class="teachable-lines-heading">Teachable lines (8)</h3>
+        <ol class="teachable-lines">
+          <li>Quantify <strong>latency hierarchy</strong> orders-of-magnitude—motivate cache obsession (<code>CSE-090</code>).</li>
+          <li>Teach <strong>cache geometry</strong>: line size, associativity, replacement—eviction behavior intuition (<code>CSE-090</code>).</li>
+          <li>Explain <strong>prefetching</strong> hardware/software—timeliness vs pollution trade-offs (<code>CSE-330</code>).</li>
+          <li>Discuss <strong>TLB</strong> role—address translation on critical path (<code>CSE-210</code>).</li>
+          <li>Introduce <strong>NUMA</strong> basics—locality becomes topology-aware (<code>CSE-230</code>).</li>
+          <li>Measurement: <strong>cache miss profiling</strong>—perf counters mental model (<code>CSE-090</code>).</li>
+          <li>Ethics: cache timing observable—security implications explicit (<code>L9</code>, <code>CSE-360</code>).</li>
+          <li>Bridge <code>CSE-330</code>: storage + page cache interactions—systems integration pointer.</li>
+        </ol>
+      </section>
+
+      <p class="lead-in">
+        In C you allocate arrays with <code>malloc</code> or stack space and read them with
+        <code>a[i]</code>. At the hardware level, those reads go through a memory system where
+        <strong>DRAM is vastly slower</strong> than the CPU’s clocked execution rate. Engineers insert
+        small, fast <strong>caches</strong> (SRAM-based) close to the core so common accesses finish
+        sooner. This lecture assumes <strong>no prior cache math</strong>: we explain locality first,
+        then hierarchy, then the AMAT formula used in the calculator.
+      </p>
+      <p class="lead-in" style="margin-top: -0.5rem">
+        We do <strong>not</strong> assume you know page tables, virtual memory implementation, or bus
+        protocols—only that “memory” is a large byte-addressable store and that touching more bytes
+        usually costs more time than touching fewer.
+      </p>
+      <p class="lead-in" style="margin-top: -0.5rem">
+        Budget time: memory hierarchy lectures reward slow reading. Drag each AMAT slider alone, narrate the
+        outcome, reset, repeat—otherwise the nested formula feels like spells instead of weighted averages.
+      </p>
+
+      <div id="c-warmup" class="lecture-warmup">
+        <h2>Start here — why caches exist</h2>
+        <div class="grounding-box">
+          <h3>Why this matters for a C programmer</h3>
+          <p style="margin: 0">
+            Two programs with the same number of lines of C can run at wildly different speeds because
+            one touches a small working set repeatedly (great for caches) while the other chases
+            pointers through memory (harder). You should leave this lecture knowing <em>why</em> “fast
+            in theory” algorithms can become memory-bound in practice—without yet needing to engineer a
+            cache yourself.
+          </p>
+        </div>
+        <h3>Latency vs size trade-off</h3>
+        <p>
+          Small memories can be fast; large memories are slower to access. We cannot fit all of RAM in
+          the smallest/fastest memory, so we build a <strong>hierarchy</strong>: tiny L1, larger L2,
+          larger L3, then DRAM.
+        </p>
+        <div class="slow-path">
+          <h4>Why hierarchy exists (library analogy)</h4>
+          <p>
+            Keeping every book on your desk is fastest to grab but impossible for a university library—your
+            desk is small. The stacks are slower to walk to but hold everything. CPUs do the same: keep a
+            tiny hot subset near the core (cache), spill everything else to slower but capacious DRAM.
+          </p>
+          <p>
+            Programs that reuse a small working set behave as if many reads come “from the desk.” Programs
+            that constantly touch new addresses pay the walk to the stacks repeatedly—AMAT spikes.
+          </p>
+        </div>
+        <h3>Locality (informal)</h3>
+        <ul>
+          <li><strong>Temporal locality:</strong> if you used an address recently, you may use it again soon (loops, hot variables).</li>
+          <li><strong>Spatial locality:</strong> if you used one address, nearby addresses are likely next (arrays, sequential scan).</li>
+        </ul>
+        <p>
+          C examples: <code>sum += a[i];</code> in a loop exhibits strong spatial locality along
+          <code>a</code> and temporal locality on <code>sum</code>. A tight inner loop over a small set
+          of variables lets those values live in the fastest caches; a loop that jumps randomly through
+          a huge hash table may miss caches often because each new index lands on a cold line.
+        </p>
+        <h3>Hits and misses</h3>
+        <p>
+          If data is found in cache = <strong>hit</strong> (cheap). Otherwise a <strong>miss</strong>
+          walks outward (L2, L3, …) paying extra latency. <strong>AMAT</strong> averages those outcomes
+          using hit rates—exactly what the interactive model below implements.
+        </p>
+        <div class="slow-path">
+          <h4>Miss path narration (say this slowly)</h4>
+          <p>
+            First consult L1—if hit, done cheaply. If miss, pay the L1 miss penalty conceptually and ask L2.
+            If L2 hits, stop after paying incremental L2 latency. If L2 misses, continue to L3, then DRAM.
+            AMAT is the weighted sum of those possibilities; each conditional hit rate describes “what
+            fraction of the remaining trips stop here.”
+          </p>
+          <p>
+            Do not memorize the nested brackets yet—let the calculator show how raising L1 hit rate pulls
+            mass off the expensive tail terms.
+          </p>
+        </div>
+        <div class="glossary" aria-label="Lecture 5 glossary">
+          <h3>Mini-glossary</h3>
+          <dl>
+            <dt>Hit / miss</dt>
+            <dd>Found in a cache level (hit) or must consult deeper memory (miss).</dd>
+            <dt>AMAT</dt>
+            <dd>Average memory access time—one blended latency number from many outcomes.</dd>
+            <dt>Conditional hit rate (L2, L3)</dt>
+            <dd>Often “of accesses that reached this level, what fraction hit here?” (nested in this lecture’s formula).</dd>
+            <dt>Prefetch</dt>
+            <dd>Bringing data early to turn would-be misses into hits (when the guess is right).</dd>
+          </dl>
+        </div>
+        <div class="checkpoint" role="region" aria-label="Checkpoint: AMAT">
+          <h3>Checkpoint — what lowers AMAT?</h3>
+          <p>
+            You hold <em>all latencies</em> fixed. If L1 <strong>hit rate rises</strong> (same program, better locality / prefetching), what usually happens to AMAT in this model?
+          </p>
+          <div class="btn-group">
+            <button class="btn btn-primary" type="button" data-check="l5a" data-choice="right">AMAT usually decreases</button>
+            <button class="btn" type="button" data-check="l5a" data-choice="wrong">AMAT must increase (more hits means more work)</button>
+            <button class="btn" type="button" data-check="l5a" data-choice="wrong">AMAT is unchanged (only DRAM matters)</button>
+          </div>
+          <p class="feedback info visible" id="fb-l5a" style="margin-top: 0.75rem">Choose an option.</p>
+        </div>
+        <div class="checkpoint" role="region" aria-label="Checkpoint: locality">
+          <h3>Checkpoint — locality</h3>
+          <p>
+            Scanning a large array forward in a tight loop mostly exploits:
+          </p>
+          <div class="btn-group">
+            <button class="btn" type="button" data-check="l5b" data-choice="wrong">Only temporal locality</button>
+            <button class="btn btn-primary" type="button" data-check="l5b" data-choice="right">Strong spatial (and some temporal) locality</button>
+            <button class="btn" type="button" data-check="l5b" data-choice="wrong">Neither—arrays are random access</button>
+          </div>
+          <p class="feedback info visible" id="fb-l5b" style="margin-top: 0.75rem">Choose an option.</p>
+        </div>
+      </div>
+
+      <aside class="lecture-outline" aria-labelledby="outline-heading">
+        <h2 id="outline-heading">In this lecture</h2>
+        <ol>
+          <li><a href="#c-warmup">Start here — locality, AMAT, checkpoints</a></li>
+          <li><a href="#c-amat">Multi-level AMAT</a></li>
+          <li><a href="#c-locality">Locality and prefetch (concept)</a></li>
+          <li><a href="#c-preview">Coherence preview</a></li>
+          <li><a href="#w320-l5">Worked <code>ld</code> + AMAT</a></li>
+          <li><a href="#c-myths">Common misconceptions</a></li>
+          <li><a href="#c-recap">Recap</a></li>
+        </ol>
+      </aside>
+
+      <section id="c-amat" class="concept-section">
+        <h2>2. Multi-level caches and AMAT</h2>
+        <p>
+          <strong>Goal:</strong> one number for “how slow is memory on average?” for one access
+          stream. Label <strong>h₁</strong> = probability the line is already in L1,
+          <strong>h₂</strong> = probability it hits L2 <em>given</em> L1 missed, etc. Costs
+          <strong>t₁, t₂, t₃</strong> are incremental cycle penalties along the miss path (toy units);
+          <strong>tDRAM</strong> is paid only if every cache level misses.
+        </p>
+        <p>
+          If nested probability makes you nervous: treat each level as “maybe we stop here (hit); if
+          not, pay a bit more latency and ask the next level.” AMAT averages those nested outcomes into
+          one expected delay—exactly like averaging how long your commute takes when sometimes the first
+          train is full and you wait for the second. You are not expected to derive the algebra from
+          scratch on day one; use the calculator to build intuition first.
+        </p>
+        <p>
+          The nested formula below matches the calculator (read it slowly—then touch sliders):
+          <code>AMAT ≈ t₁ + (1−h₁)[ t₂ + (1−h₂)[ t₃ + (1−h₃)·tDRAM ] ]</code>.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 156" role="img" aria-labelledby="l5-amat-title">
+            <title id="l5-amat-title">Lookup path from L1 through DRAM on a cache miss chain</title>
+            <desc>Boxes for L1 L2 L3 and DRAM connected by arrows showing nested miss fallback.</desc>
+            <rect x="200" y="28" width="120" height="44" rx="8" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <line x1="260" y1="76" x2="260" y2="94" stroke="var(--color-text-muted)" stroke-width="1.5" />
+            <polygon points="260,94 265,104 255,104" fill="var(--color-text-muted)" />
+            <rect x="175" y="104" width="78" height="38" rx="6" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="268" y="104" width="78" height="38" rx="6" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="360" y="106" width="152" height="34" rx="6" fill="var(--color-bg)" stroke="var(--color-border)" stroke-width="1.2" />
+            <g class="diagram-labels">
+              <text x="260" y="48" text-anchor="middle" fill="var(--color-text)" font-size="13">L1</text>
+              <text x="260" y="62" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">hit → done (t₁)</text>
+              <text x="214" y="124" text-anchor="middle" fill="var(--color-text)" font-size="12">L2</text>
+              <text x="214" y="136" text-anchor="middle" fill="var(--color-text-muted)" font-size="9">miss path</text>
+              <text x="307" y="124" text-anchor="middle" fill="var(--color-text)" font-size="12">L3</text>
+              <text x="436" y="128" text-anchor="middle" fill="var(--color-text-muted)" font-size="12">DRAM if all miss</text>
+            </g>
+          </svg>
+          <figcaption>
+            Each access tries the fast levels first; AMAT averages how often you fall through to slower ones.
+          </figcaption>
+        </figure>
+        <div class="slow-path">
+          <h4>Slider discipline for the AMAT calculator</h4>
+          <p>
+            Left column hit rates describe <em>fractions of traffic</em>; right column latencies describe
+            <em>cost when you actually pay that level</em>. Move <strong>L1 hit rate</strong> first: watch
+            AMAT drop sharply when most accesses never leave L1—real programs crave that profile.
+          </p>
+          <p>
+            Then creep <strong>DRAM latency</strong> up alone: tails get heavier—this models “same code,
+            worse RAM subsystem / contention.” Finally tune conditional L2/L3 rates to see how mid-level
+            caches shield DRAM.
+          </p>
+        </div>
+        <div class="interactive-card" role="region" aria-labelledby="t-amat-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="t-amat-title">AMAT calculator</h3>
+            <span class="interactive-badge">Sliders</span>
+          </div>
+          <div class="two-col">
+            <div>
+              <div class="slider-row">
+                <label for="l1-hit">L1 hit rate <span class="value-pill" id="l1h">0.95</span></label>
+                <input type="range" id="l1-hit" min="0.7" max="0.99" step="0.01" value="0.95" />
+              </div>
+              <div class="slider-row">
+                <label for="l2-hit">L2 hit rate (of L1 misses) <span class="value-pill" id="l2h">0.70</span></label>
+                <input type="range" id="l2-hit" min="0.3" max="0.95" step="0.01" value="0.7" />
+              </div>
+              <div class="slider-row">
+                <label for="l3-hit">L3 hit rate (of L2 misses) <span class="value-pill" id="l3h">0.60</span></label>
+                <input type="range" id="l3-hit" min="0.2" max="0.9" step="0.01" value="0.6" />
+              </div>
+            </div>
+            <div>
+              <div class="slider-row">
+                <label for="t1">L1 hit latency (cycles) <span class="value-pill" id="t1o">4</span></label>
+                <input type="range" id="t1" min="1" max="8" step="1" value="4" />
+              </div>
+              <div class="slider-row">
+                <label for="t2">L2 hit latency (extra cycles) <span class="value-pill" id="t2o">10</span></label>
+                <input type="range" id="t2" min="4" max="30" step="1" value="10" />
+              </div>
+              <div class="slider-row">
+                <label for="t3">L3 hit latency (extra cycles) <span class="value-pill" id="t3o">30</span></label>
+                <input type="range" id="t3" min="10" max="80" step="1" value="30" />
+              </div>
+              <div class="slider-row">
+                <label for="td">DRAM access (cycles from miss) <span class="value-pill" id="tdo">200</span></label>
+                <input type="range" id="td" min="80" max="400" step="10" value="200" />
+              </div>
+            </div>
+          </div>
+          <div class="metric-grid">
+            <div>
+              <div class="metric-label">AMAT (cycles, toy)</div>
+              <div class="metric-big" id="amat-out">15.7</div>
+            </div>
+          </div>
+          <div class="formula-live" id="amat-formula" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <section id="c-locality" class="concept-section">
+        <h2>3. Prefetching (concept)</h2>
+        <p>
+          Hardware prefetchers predict sequential/strided streams and hide latency before demand
+          misses occur—raising effective hit rates when predictions match behavior.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 108" role="img" aria-labelledby="l5-pf-title">
+            <title id="l5-pf-title">Prefetch bringing data closer before demand accesses</title>
+            <desc>Timeline shows prefetch request ahead of later demand hit in cache.</desc>
+            <rect x="60" y="52" width="72" height="36" rx="6" fill="var(--color-bg)" stroke="var(--color-border)" stroke-dasharray="5 4" stroke-width="1.5" />
+            <rect x="220" y="44" width="92" height="44" rx="8" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="380" y="52" width="112" height="36" rx="6" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <g class="diagram-labels">
+              <text x="8" y="72" fill="var(--color-text-muted)" font-size="11">Time →</text>
+              <text x="96" y="74" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">Prefetch</text>
+              <text x="266" y="66" text-anchor="middle" fill="var(--color-text)" font-size="12">Line resident</text>
+              <text x="266" y="80" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">cache</text>
+              <text x="436" y="74" text-anchor="middle" fill="var(--color-text)" font-size="11">Demand load hits</text>
+            </g>
+          </svg>
+          <figcaption>
+            Hardware tries to hide latency by moving lines early; effectiveness depends on predictable strides.
+          </figcaption>
+        </figure>
+        <div class="slow-path">
+          <h4>Prefetch from a C mindset</h4>
+          <p>
+            Imagine the hardware noticing your forward scan of <code>a[i]</code> and quietly loading
+            future indices into cache before you demand them—great when the access pattern stays regular.
+            If your pattern jumps randomly (<code>p = p-&gt;next</code> through many regions), prefetch may
+            guess wrong and waste bandwidth, sometimes hurting other threads.
+          </p>
+          <p>
+            The slider below abstracts “fraction of misses avoided by timely prefetch”—treat it as a
+            teaching knob, not something you can read off a CPU counter without tooling.
+          </p>
+        </div>
+        <div class="interactive-card" role="region" aria-labelledby="t-pf-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="t-pf-title">Prefetch effectiveness toy</h3>
+            <span class="interactive-badge">Slider</span>
+          </div>
+          <div class="slider-row">
+            <label for="pf-acc">
+              Fraction of misses covered by timely prefetch
+              <span class="value-pill" id="pf-out">0.40</span>
+            </label>
+            <input type="range" id="pf-acc" min="0" max="0.95" step="0.05" value="0.4" />
+          </div>
+          <p class="interactive-hint" id="pf-hint" aria-live="polite"></p>
+        </div>
+      </section>
+
+      <section id="c-preview" class="concept-section">
+        <h2>4. Coherence preview</h2>
+        <p>
+          Multiple caches may hold copies of one memory line; <strong>coherence</strong> defines
+          what values reads may observe after writes. Lecture 6 builds the state machine view.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 130" role="img" aria-labelledby="l5-coh-title">
+            <title id="l5-coh-title">Multiple private caches referencing one conceptual memory line</title>
+            <desc>Two caches connect to memory; copies of line X appear in both caches.</desc>
+            <rect x="60" y="38" width="140" height="72" rx="10" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="74" y="74" width="112" height="26" rx="4" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="320" y="38" width="140" height="72" rx="10" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="334" y="74" width="112" height="26" rx="4" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <g class="diagram-labels">
+              <text x="130" y="64" text-anchor="middle" fill="var(--color-text)" font-size="13">Core 0 cache</text>
+              <text x="130" y="92" text-anchor="middle" fill="var(--color-text)" font-size="11">copy of line X</text>
+              <text x="390" y="64" text-anchor="middle" fill="var(--color-text)" font-size="13">Core 1 cache</text>
+              <text x="390" y="92" text-anchor="middle" fill="var(--color-text)" font-size="11">copy of line X</text>
+              <text x="260" y="118" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">Coherence defines allowed values across copies</text>
+            </g>
+          </svg>
+          <figcaption>
+            Two caches may each hold X—writes must reconcile visible order; that is separate from bigger SRAM.
+          </figcaption>
+        </figure>
+        <div class="slow-path">
+          <h4>Why bigger caches do not replace coherence</h4>
+          <p>
+            Coherence answers “do all copies of this address agree?” Bigger caches only change how often
+            you miss—they do not automatically broadcast writes to other cores. Protocols (messages,
+            states, ordering rules) enforce visibility; Lecture 6 walks through a toy state machine so the
+            responsibility split feels concrete.
+          </p>
+        </div>
+        <div class="interactive-card" role="region">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title">Self-check</h3>
+            <span class="interactive-badge">Multiple choice</span>
+          </div>
+          <p style="margin-top: 0">
+            After a core writes line <code>X</code>, another core should observe that write before
+            later reads—this is primarily enforced by:
+          </p>
+          <div class="btn-group">
+            <button type="button" class="btn" id="q-wrong">Larger L1 caches</button>
+            <button type="button" class="btn btn-primary" id="q-right">Coherence protocol + memory ordering rules</button>
+          </div>
+          <p class="feedback info visible" id="coh-feedback" style="margin-top: 0.75rem">
+            Pick an answer—feedback appears here.
+          </p>
+        </div>
+      </section>
+
+      <section id="w320-l5" class="concept-section" aria-labelledby="w320-l5-h">
+        <h2 id="w320-l5-h">5. Worked example — one <code>ld</code> and where AMAT applies</h2>
+        <p>
+          A dynamic load in RV64 is still <code>ld rd, imm(rs1)</code>. The <strong>same opcode</strong> can cost one
+          effective cycle (L1 hit) or tens to hundreds of cycles (chain of misses). AMAT is the vocabulary for the
+          <em>blend</em> of those outcomes in a real run.
+        </p>
+        <pre class="asm-listing">ld   t0, 0(t1)     <span class="cmt"># t1 holds a pointer into a large array (stride &lt; line size for spatial locality)</span></pre>
+        <table class="exec-trace">
+          <thead>
+            <tr>
+              <th scope="col">Case</th>
+              <th scope="col">What dominates</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Streaming access, line already resident</td>
+              <td>Hit in L1 → pay ~L1 hit time; AMAT for that access stream is low when h₁ is high.</td>
+            </tr>
+            <tr>
+              <td>Cold / capacity / conflict</td>
+              <td>Miss path walks L2/L3/DRAM; AMAT adds weighted miss penalty—ties to CSE-090 L7–8.</td>
+            </tr>
+            <tr>
+              <td>TLB + page walk</td>
+              <td>Can add front-side costs even when data finally hits in cache (translation not data—same pointer op).</td>
+            </tr>
+          </tbody>
+        </table>
+        <p style="font-size: 0.9rem; color: var(--color-text-muted)">
+          This is why “faster RAM stick” is an incomplete story: most cycles may be local on-chip if your code is
+          cache-friendly.
+        </p>
+      </section>
+
+      <section id="c-myths" class="concept-section" aria-labelledby="h-m5">
+        <h2 id="h-m5">6. Common misconceptions</h2>
+        <p style="color: var(--color-text-muted); margin-bottom: 1rem">
+          Memory intuition fails when students treat caches like “magic RAM extenders.” Use locality and
+          weighted averages to sanity-check claims.
+        </p>
+        <div class="misconception-box" style="margin-top: 0">
+          <h3>“Bigger L1 always improves AMAT in every program.”</h3>
+          <p>
+            It depends on working-set fit and how misses compose through the hierarchy; sometimes
+            other levels dominate.
+          </p>
+          <p>
+            If your working set exceeds even a larger L1, most references still spill to deeper levels—your
+            marginal gain shrinks. Sometimes software changes (blocking/tiling) exploit existing caches
+            better than silicon growth alone.
+          </p>
+        </div>
+        <div class="misconception-box">
+          <h3>“A miss always costs exactly t<sub>DRAM</sub>.”</h3>
+          <p>
+            You may hit in L2/L3 first; AMAT is an <em>average</em> over the nested path in this
+            model.
+          </p>
+          <p>
+            Students confuse “missed L1” with “went to DRAM.” Intermediate hits are precisely why multi-level
+            hierarchies exist—to catch many L1 misses before DRAM.
+          </p>
+        </div>
+        <div class="misconception-box">
+          <h3>“Prefetch is free performance.”</h3>
+          <p>
+            Helpful when predictions match; wrong prefetch wastes bandwidth and can evict useful lines.
+          </p>
+          <p>
+            Aggressive prefetch can pollute caches with data you never read (“used bytes” mismatch) or steal
+            bandwidth from sibling hyperthreads—another reason profiling matters.
+          </p>
+        </div>
+      </section>
+
+      <section id="c-recap" class="lecture-recap" aria-labelledby="h-r5">
+        <h2 id="h-r5">7. Recap</h2>
+        <p style="margin: 0 0 0.75rem; font-size: 0.95rem; color: var(--color-text-muted)">
+          Can you translate each bullet into a sentence that references either array access patterns or the
+          AMAT calculator knobs? If not, revisit §2 slowly.
+        </p>
+        <ul>
+          <li>Why <strong>temporal and spatial locality</strong> make caches effective.</li>
+          <li>How <strong>nested hit rates and incremental latencies</strong> feed the AMAT picture.</li>
+          <li>What <strong>prefetch</strong> is trying to do—and that real systems have side effects.</li>
+          <li>How coherence differs from “make caches bigger.”</li>
+          <li>Why AMAT always reflects a weighted average—not a single fixed miss cost.</li>
+        </ul>
+        <p style="margin: 1rem 0 0; font-size: 0.9rem; color: var(--color-text-muted)">
+          Next: <a href="lecture-06.html">Lecture 6</a> (cache coherence).
+        </p>
+      </section>
+
+      <nav class="lecture-pager" aria-label="Lecture navigation bottom">
+        <a href="lecture-04.html">← Lecture 4</a>
+        <span class="muted">Lecture 5</span>
+        <a href="lecture-06.html">Lecture 6 →</a>
+      </nav>
+
+      <footer class="lecture-footer">
+        <p>
+          <a href="../../../curriculum/courses/CSE-320/syllabus.md">Syllabus</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-320/lectures.md">Topic list</a>
+        </p>
+      </footer>
+    </main>
+
+    <script>
+      (function () {
+        function wireCheckpoint(id, correctText, wrongText) {
+          var fb = document.getElementById("fb-" + id);
+          if (!fb) return;
+          document.querySelectorAll('[data-check="' + id + '"]').forEach(function (b) {
+            b.addEventListener("click", function () {
+              var ok = b.getAttribute("data-choice") === "right";
+              fb.className = "feedback " + (ok ? "success" : "info") + " visible";
+              fb.textContent = ok ? correctText : wrongText;
+            });
+          });
+        }
+        wireCheckpoint(
+          "l5a",
+          "Right: more L1 hits avoid deeper penalties, so the weighted average (AMAT) usually drops—other parameters fixed.",
+          "Not quite: re-run the story—higher h₁ keeps traffic off slower levels."
+        );
+        wireCheckpoint(
+          "l5b",
+          "Right: consecutive elements are spatially local; the loop reuses the inner index (temporal) too.",
+          "Not quite: sequential scans are the textbook spatial locality case."
+        );
+
+        function updAmat() {
+          var h1 = parseFloat(document.getElementById("l1-hit").value, 10);
+          var h2 = parseFloat(document.getElementById("l2-hit").value, 10);
+          var h3 = parseFloat(document.getElementById("l3-hit").value, 10);
+          var t1 = parseInt(document.getElementById("t1").value, 10);
+          var t2 = parseInt(document.getElementById("t2").value, 10);
+          var t3 = parseInt(document.getElementById("t3").value, 10);
+          var td = parseInt(document.getElementById("td").value, 10);
+          document.getElementById("l1h").textContent = h1.toFixed(2);
+          document.getElementById("l2h").textContent = h2.toFixed(2);
+          document.getElementById("l3h").textContent = h3.toFixed(2);
+          document.getElementById("t1o").textContent = String(t1);
+          document.getElementById("t2o").textContent = String(t2);
+          document.getElementById("t3o").textContent = String(t3);
+          document.getElementById("tdo").textContent = String(td);
+          /* t1=L1 hit; t2,t3 incremental miss service to L2,L3; td DRAM segment */
+          var amat = t1 + (1 - h1) * (t2 + (1 - h2) * (t3 + (1 - h3) * td));
+          document.getElementById("amat-out").textContent = amat.toFixed(2);
+          document.getElementById("amat-formula").innerHTML =
+            "AMAT ≈ <span class=\"hl\">t₁</span> + (1−h₁)[ <span class=\"hl\">t₂</span> + (1−h₂)[ <span class=\"hl\">t₃</span> + (1−h₃)·<span class=\"hl\">tDRAM</span> ] ]";
+        }
+
+        ["l1-hit", "l2-hit", "l3-hit", "t1", "t2", "t3", "td"].forEach(function (id) {
+          document.getElementById(id).addEventListener("input", updAmat);
+        });
+        updAmat();
+
+        function updPf() {
+          var pf = parseFloat(document.getElementById("pf-acc").value, 10);
+          document.getElementById("pf-out").textContent = pf.toFixed(2);
+          document.getElementById("pf-hint").innerHTML =
+            "If prefetch covers <strong>" +
+            Math.round(pf * 100) +
+            "%</strong> of original misses without pollution, DRAM cycles avoided scale roughly with that fraction (plus bandwidth trade-offs not modeled).";
+        }
+        document.getElementById("pf-acc").addEventListener("input", updPf);
+        updPf();
+
+        var fb = document.getElementById("coh-feedback");
+        document.getElementById("q-wrong").addEventListener("click", function () {
+          fb.className = "feedback info visible";
+          fb.textContent = "Not quite—bigger caches change rates, but coherence is about correctness across copies.";
+        });
+        document.getElementById("q-right").addEventListener("click", function () {
+          fb.className = "feedback success visible";
+          fb.textContent = "Yes—protocols + ordering rules keep programmer-visible semantics coherent.";
+        });
+      })();
+    </script>
+  </body>
+</html>

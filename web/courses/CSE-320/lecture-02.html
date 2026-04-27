@@ -1,0 +1,1165 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CSE-320 · Lecture 2 · Deep pipelines and hazards</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../../styles/course-lecture.css" />
+    <style>
+      :root {
+        --lecture-accent: #7dd3fc;
+      }
+    </style>
+  </head>
+  <body>
+    <a class="lecture-skip" href="#main">Skip to lesson content</a>
+    <header class="lecture-header">
+      <div class="lecture-header-inner">
+        <nav class="lecture-breadcrumb" aria-label="Breadcrumb">
+          <a href="../../../curriculum/course-catalog.md">Curriculum</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-320/syllabus.md">CSE-320</a>
+          · Lecture 2
+        </nav>
+        <div class="lecture-title-block">
+          <h1>Lecture 2 — Deep pipelines and hazards</h1>
+          <p class="lecture-meta">Computer Architecture · Online · Interactive</p>
+        </div>
+      </div>
+    </header>
+
+    <main id="main" class="lecture-main">
+      <nav class="lecture-pager" aria-label="Lecture navigation">
+        <a href="lecture-01.html">← Lecture 1</a>
+        <span class="muted">CSE-320 · L2 / 10</span>
+        <a href="lecture-03.html">Lecture 3 →</a>
+      </nav>
+
+                        <section class="lecture-spine" aria-labelledby="lecture-spine-2">
+        <h2 id="lecture-spine-2">Lecture spine</h2>
+        <p class="lecture-spine-source">
+          Mirrors the expanded outline in
+          <a href="../../../curriculum/courses/CSE-320/lectures.md"><code>CSE-320/lectures.md</code></a>
+          (<strong>Lecture 2</strong> — Deep pipelines and hazards).
+        </p>
+        <p class="lecture-builds-on">
+          <strong>Builds on:</strong> L1 CPI; single-cycle vs pipelined mental model.
+        </p>
+        <h3 class="teachable-lines-heading">Teachable lines (8)</h3>
+        <ol class="teachable-lines">
+          <li>Draw <strong>5-stage pipeline</strong> classic teaching model—abstract but instructive (<code>CSE-090</code>).</li>
+          <li>Classify <strong>structural, data, control hazards</strong>—symptoms and typical fixes named.</li>
+          <li>Explain <strong>forwarding/bypassing</strong> to reduce RAW stalls—cannot fix all distances honesty.</li>
+          <li>Introduce <strong>stall + bubble</strong> insertion when forwarding insufficient—performance tax explicit.</li>
+          <li>Discuss <strong>pipeline depth trade</strong>: clock frequency up vs hazard penalties worse—non-monotonic outcomes.</li>
+          <li>Link to <strong>compiler scheduling</strong> opportunities—instruction order matters (<code>CSE-255</code>).</li>
+          <li>Ethics: microarchitectural timing leaks preview—security not separate domain (<code>L9</code>).</li>
+          <li>Activity: trace hazard scenario on timeline diagram—shared notation discipline.</li>
+        </ol>
+      </section>
+
+      <p class="lead-in">
+        This lecture assumes <strong>no prior exposure to pipelining</strong>—only the idea that a C
+        program becomes many machine instructions, and that those instructions execute over time. We take
+        a slow path: plain-language definitions first, small interactives second. Expect repetition on
+        purpose—architecture intuition comes from seeing the same idea from several angles.
+      </p>
+      <p class="lead-in" style="margin-top: -0.5rem">
+        We do <strong>not</strong> assume you know assembly, logic design, or how your compiler chooses
+        registers. When we draw pipeline stages (fetch, decode, execute, …), treat them as named steps
+        every instruction passes through—not something you must memorize at the ISA level yet.
+      </p>
+      <p class="lead-in" style="margin-top: -0.5rem">
+        <strong>Pacing:</strong> this lecture is intentionally longer than a typical slide deck. Read every
+        bordered “slow-path” section carefully. If you skim, pipelining feels magical; if you slow down,
+        it becomes mechanical.
+      </p>
+
+      <div id="c-warmup" class="lecture-warmup">
+        <h2>Start here — what is pipelining?</h2>
+        <div class="grounding-box">
+          <h3>Who this is for</h3>
+          <p style="margin: 0">
+            If you have written <code>if</code>, <code>for</code>, and <code>while</code> in C, you
+            already use the <em>ideas</em> behind control hazards: the machine must choose which
+            instruction comes next. Pipelining is about how the CPU overlaps those instructions for
+            speed; hazards are about when overlap would break the meaning of your program.
+          </p>
+        </div>
+        <p>
+          Goal for the first half: you should be able to say, in your own words,
+          <strong>(a)</strong> what a pipeline is, <strong>(b)</strong> why it speeds things up, and
+          <strong>(c)</strong> what a “bubble” means. Everything else in this lecture is a
+          consequence of those three.
+        </p>
+        <h3>0. Words you need before “pipeline”</h3>
+        <p>
+          A <strong>clock cycle</strong> is one tick of the processor’s timing: think “one step on a
+          staircase,” not “one line of C.” An <strong>instruction</strong> here means one machine
+          operation—often several map to one C statement. The <strong>program counter (PC)</strong> is
+          “which instruction byte-stream position comes next,” except when a branch or jump redirects
+          it—the same logical role as deciding whether you stay in the <code>if</code> body or follow the
+          <code>else</code>.
+        </p>
+        <h3>1. Serial execution (no pipeline)</h3>
+        <p>
+          Imagine the CPU completes <strong>one instruction before starting the next</strong>: fetch
+          it, decode it, execute it, access memory if needed, write the result—then repeat. Total time
+          for N instructions is roughly N × (full instruction latency). Simple to reason about, but
+          hardware sits idle much of the time while other stages could have worked on the next
+          instruction.
+        </p>
+        <div class="checkpoint" role="region" aria-label="Checkpoint: serial execution">
+          <h3>Checkpoint A — serial vs overlapped work</h3>
+          <p>
+            If one instruction takes 5 steps, does a non-pipelined CPU finish 1 instruction every
+            step? Or only after all 5 steps complete?
+          </p>
+          <div class="btn-group">
+            <button class="btn" type="button" data-check="a" data-choice="wrong">
+              Every step (1 per step)
+            </button>
+            <button class="btn btn-primary" type="button" data-check="a" data-choice="right">
+              Only after all steps (1 per 5 steps)
+            </button>
+          </div>
+          <p class="feedback info visible" id="fb-a" style="margin-top: 0.75rem">
+            Choose an option.
+          </p>
+        </div>
+        <h3>2. Pipelining = overlapping stages</h3>
+        <p>
+          <strong>Pipelining</strong> splits work into stages (often drawn as IF / ID / EX / MEM /
+          WB). While instruction A is in “execute,” instruction B can be in “decode,” instruction C
+          in “fetch,” and so on—like an assembly line. The goal is <strong>higher throughput</strong>
+          (instructions finished per second), not necessarily making one instruction faster from start
+          to finish.
+        </p>
+        <p>
+          Assembly-line analogy: washing dishes, one person scrapes while another rinses while another
+          dries. Throughput (dishes/hour) goes up even though each dish still passes through every
+          station. Similarly, each instruction still passes through every pipeline stage; overlap means
+          multiple instructions are at different stages in the same clock cycle.
+        </p>
+        <h3>2.1 The “fill” and “drain” phases</h3>
+        <p>
+          Pipelines have a startup cost: the first instruction must move through early stages before
+          anything can “finish.” That’s the <strong>fill</strong>. At the end, after the last
+          instruction enters, the pipeline still needs cycles to complete remaining stages—that’s the
+          <strong>drain</strong>. In the middle, if everything is perfect, one instruction can finish
+          every cycle (high throughput).
+        </p>
+        <div class="slow-path">
+          <h4>Why “fill” confuses people who know C but not hardware</h4>
+          <p>
+            Your mental model of a <code>for</code> loop is “each iteration runs after the previous.” A
+            pipelined CPU still <em>commits</em> instructions in program order for architectural state, but
+            physically many iterations can overlap inside the machine. Before that overlap stabilizes, the
+            pipeline is only partly occupied—like warming up an oven.
+          </p>
+          <p>
+            After the final iteration’s instruction enters fetch, there are still instructions “in flight”
+            deeper in the pipe—those tail cycles are the <strong>drain</strong>. Benchmarks that stop the
+            timer too early sometimes forget the drain; microbenchmark authors learn to loop enough times
+            that setup/teardown noise fades (we will revisit measurement hygiene later).
+          </p>
+        </div>
+        <h3>3. Latency vs throughput</h3>
+        <ul>
+          <li><strong>Latency</strong>: time for one instruction from start to retirement (still often several cycles).</li>
+          <li><strong>Throughput</strong>: once the pipe fills, ideally close to one instruction per cycle from the programmer’s “completed work” viewpoint.</li>
+        </ul>
+        <div class="checkpoint" role="region" aria-label="Checkpoint: latency vs throughput">
+          <h3>Checkpoint B — what pipelining improves</h3>
+          <p>
+            In an ideal pipeline, does pipelining mainly reduce <strong>latency</strong> of one
+            instruction, or mainly improve <strong>throughput</strong> once the pipe is full?
+          </p>
+          <div class="btn-group">
+            <button class="btn btn-primary" type="button" data-check="b" data-choice="right">
+              Throughput
+            </button>
+            <button class="btn" type="button" data-check="b" data-choice="wrong">
+              Latency (for one instruction)
+            </button>
+          </div>
+          <p class="feedback info visible" id="fb-b" style="margin-top: 0.75rem">
+            Choose an option.
+          </p>
+        </div>
+        <h3>4. Hazards (preview — we unpack next)</h3>
+        <p>
+          Overlap only works when instructions don’t get in each other’s way. A <strong>hazard</strong>
+          is any situation where the pipeline must wait or undo work: <strong>data</strong> hazards
+          (dependencies), <strong>control</strong> hazards (branches), or <strong>structural</strong>
+          hazards (shared hardware busy). <strong>Forwarding</strong> is one hardware trick for a
+          specific kind of data hazard—we define it precisely in section 3.
+        </p>
+        <div class="slow-path">
+          <h4>Translate hazards into C intuitions (still approximate)</h4>
+          <p>
+            <strong>Data hazard:</strong> “I need the result of the previous statement, but the hardware
+            has not finished producing it yet.” Classic C pattern: <code>t = a+b; u = t+c;</code>—the second
+            statement depends on <code>t</code>.
+          </p>
+          <p>
+            <strong>Control hazard:</strong> “I do not yet know which statement comes next.” Any
+            <code>if / else</code>, loop test, or <code>switch</code> lowers to branches; until the
+            machine evaluates the condition and target, fetch is guessing if it wants to stay busy.
+          </p>
+          <p>
+            <strong>Structural hazard:</strong> “Two instructions need the same physical resource this
+            cycle—only one can win.” Example intuition: one divider unit shared by many instructions; one
+            memory port busy serving a load.
+          </p>
+        </div>
+        <div class="glossary" aria-label="Lecture 2 glossary">
+          <h3>Mini-glossary (you can re-read any time)</h3>
+          <dl>
+            <dt>Stage</dt>
+            <dd>One step of instruction processing (e.g., fetch, decode, execute).</dd>
+            <dt>Bubble / stall</dt>
+            <dd>A cycle where a stage is idle because it must wait for correctness.</dd>
+            <dt>Hazard</dt>
+            <dd>A reason we cannot overlap naively: data dependency, branch uncertainty, or resource conflict.</dd>
+          </dl>
+        </div>
+      </div>
+
+      <aside class="lecture-outline" aria-labelledby="outline-heading">
+        <h2 id="outline-heading">In this lecture</h2>
+        <ol>
+          <li><a href="#c-warmup">Start here — pipelining in plain language</a></li>
+          <li><a href="#c-depth">Pipeline depth vs cycle time</a></li>
+          <li><a href="#c-worked">Worked example: one instruction, five stages</a></li>
+          <li><a href="#c-fill">Interactive: fill and drain (two instructions)</a></li>
+          <li><a href="#c-hazards">Hazards → RAW → forwarding</a></li>
+          <li><a href="#c-spec">Control hazards and speculation cost</a></li>
+          <li><a href="#w320-l2">Worked RV hazard trace</a></li>
+          <li><a href="#c-myths">Common misconceptions</a></li>
+          <li><a href="#c-recap">Recap — what you should be able to explain</a></li>
+        </ol>
+      </aside>
+
+      <section id="c-depth" class="concept-section">
+        <h2>2. Pipeline depth trade-offs</h2>
+        <p>
+          Now that you have a mental model of overlapping stages: designers sometimes split logic into
+          <strong>more pipeline stages</strong> so each stage’s combinational logic is smaller—often
+          allowing a <strong>higher clock frequency</strong>. But deeper pipelines usually mean some
+          penalties (like branch flushes) cost <strong>more cycles</strong>. There is a trade:
+          faster cycles vs more cycles per bad event.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 138" role="img" aria-labelledby="l2-depth-title">
+            <title id="l2-depth-title">Deeper pipeline: more stages, higher frequency potential, longer flush</title>
+            <desc>Two rows compare a shorter pipeline with fewer stages to a longer pipeline with more stages.</desc>
+            <rect x="100" y="32" width="52" height="28" rx="4" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="156" y="32" width="52" height="28" rx="4" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="212" y="32" width="52" height="28" rx="4" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="268" y="32" width="52" height="28" rx="4" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="324" y="32" width="52" height="28" rx="4" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="90" y="88" width="34" height="22" rx="3" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1" />
+            <rect x="128" y="88" width="34" height="22" rx="3" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1" />
+            <rect x="166" y="88" width="34" height="22" rx="3" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1" />
+            <rect x="204" y="88" width="34" height="22" rx="3" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1" />
+            <rect x="242" y="88" width="34" height="22" rx="3" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1" />
+            <rect x="280" y="88" width="34" height="22" rx="3" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1" />
+            <rect x="318" y="88" width="34" height="22" rx="3" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1" />
+            <rect x="356" y="88" width="34" height="22" rx="3" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1" />
+            <rect x="394" y="88" width="34" height="22" rx="3" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1" />
+            <rect x="432" y="88" width="34" height="22" rx="3" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1" />
+            <g class="diagram-labels">
+              <text x="280" y="22" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">
+                More stages often allow a shorter clock period per stage—but a mispredict may squash more slots.
+              </text>
+              <text x="8" y="48" fill="var(--color-text-muted)" font-size="11">Fewer stages</text>
+              <text x="400" y="50" fill="var(--lecture-accent)" font-size="11">easier higher f</text>
+              <text x="8" y="104" fill="var(--color-text-muted)" font-size="11">More stages</text>
+              <text x="480" y="104" fill="var(--color-text-muted)" font-size="11">more squashed ops on flush</text>
+            </g>
+          </svg>
+          <figcaption>
+            Qualitative trade: splitting work into more stages supports higher clock, but wrong-path work can
+            stretch further down the pipe before correction.
+          </figcaption>
+        </figure>
+        <div class="slow-path">
+          <h4>How to read the depth sliders without physics anxiety</h4>
+          <p>
+            The first slider (“logical stages”) is <em>not</em> something you can see in your C program.
+            It is a designer’s choice about how finely they chop the work of executing an instruction.
+            More stages often means each stage’s logic is shallower, which can allow a shorter clock
+            period—hence higher frequency—<strong>if</strong> other limits do not intervene.
+          </p>
+          <p>
+            The second slider (“per-stage logic depth”) is an abstract knob meaning “how heavy the math
+            is inside each stage.” Heavy math needs more time per tick; splitting stages is one response.
+          </p>
+          <p>
+            The toy links depth to branch penalty in cycles because a mispredict often squashes
+            instructions that entered the frontend across many stages—deeper pipes tend to have more
+            speculative work in flight. This is qualitative: real CPUs differ widely.
+          </p>
+        </div>
+        <p>
+          You do not need circuit-design vocabulary here: “combinational logic” just means “the math
+          gates that compute something within one pipeline stage.” Smaller chunks of math per stage can
+          sometimes fit into a shorter clock tick. The reward is higher GHz; the risk is that events
+          like “oops, wrong branch guess” touch more stages before the machine corrects itself—so the
+          <em>number</em> of wasted cycles can grow even when each cycle is shorter.
+        </p>
+        <h3 style="font-size: 1.05rem; color: var(--color-text); margin-bottom: 0.5rem">
+          2.1 Why smaller stages can raise frequency (intuition)
+        </h3>
+        <p>
+          A clock cycle must be long enough for the <strong>slowest stage</strong> to finish its work.
+          If you split one long stage into two shorter stages, each stage might fit into a shorter
+          cycle. That’s the reason deeper pipelines sometimes correlate with higher GHz.
+        </p>
+        <h3 style="font-size: 1.05rem; color: var(--color-text); margin-bottom: 0.5rem">
+          2.2 But depth amplifies some penalties
+        </h3>
+        <p>
+          If you ever need to “throw away” work (like wrong-path instructions after a branch), deeper
+          pipelines may mean you have more in-flight work to discard—so the penalty in cycles can grow.
+        </p>
+        <div class="interactive-card" role="region" aria-labelledby="t-depth-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="t-depth-title">Depth vs frequency (qualitative model)</h3>
+            <span class="interactive-badge">Sliders</span>
+          </div>
+          <div class="slider-row">
+            <label for="stages">
+              Logical pipeline stages (conceptual)
+              <span class="value-pill" id="stages-out">10</span>
+            </label>
+            <input type="range" id="stages" min="5" max="20" step="1" value="10" />
+          </div>
+          <div class="slider-row">
+            <label for="logic-depth">
+              Per-stage logic depth (relative, lower → easier higher <code>f</code>)
+              <span class="value-pill" id="logic-out">1.0</span>
+            </label>
+            <input type="range" id="logic-depth" min="0.5" max="2" step="0.05" value="1" />
+          </div>
+          <div class="metric-grid">
+            <div>
+              <div class="metric-label">Modeled achievable clock (relative)</div>
+              <div class="metric-big" id="ghz-model">1.00×</div>
+            </div>
+            <div>
+              <div class="metric-label">Branch mispredict penalty (cycles, toy)</div>
+              <div class="metric-big" id="penalty-cycles">10</div>
+            </div>
+          </div>
+          <p class="interactive-hint">
+            <strong>Model:</strong> clock scale ∝ 1/(stages × logic-depth per stage); penalty cycles
+            ∝ stages (deeper pipe → longer flush). This is illustrative—not a manufacturer model.
+          </p>
+        </div>
+      </section>
+
+      <section id="c-worked" class="concept-section">
+        <h2>2b. Worked example — one instruction through five stages</h2>
+        <p>
+          Before overlapping two instructions, trace <strong>one</strong> instruction
+          <code>I0</code> through IF → ID → EX → MEM → WB. Each row is one clock cycle; only one stage
+          holds <code>I0</code> at a time (no pipeline yet—this is the “serial” mental model inside
+          one instruction’s lifetime).
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 168" role="img" aria-labelledby="l2-serial-title">
+            <title id="l2-serial-title">Single instruction occupying one stage per cycle</title>
+            <desc>Grid with cycles as rows and pipeline stages as columns; one diagonal shows instruction I0 moving across stages.</desc>
+            <rect x="100" y="54" width="52" height="26" rx="4" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="160" y="84" width="52" height="26" rx="4" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="220" y="114" width="52" height="26" rx="4" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <g class="diagram-labels">
+              <text x="56" y="22" fill="var(--color-text-muted)" font-size="11">Cycle →</text>
+              <text x="8" y="72" fill="var(--color-text-muted)" font-size="11" transform="rotate(-90 8 72)">Stage</text>
+              <text x="118" y="42" fill="var(--color-text)" font-size="11">IF</text>
+              <text x="178" y="42" fill="var(--color-text)" font-size="11">ID</text>
+              <text x="238" y="42" fill="var(--color-text)" font-size="11">EX</text>
+              <text x="298" y="42" fill="var(--color-text)" font-size="11">MEM</text>
+              <text x="358" y="42" fill="var(--color-text)" font-size="11">WB</text>
+              <text x="56" y="68" fill="var(--color-text-muted)" font-size="10">1</text>
+              <text x="56" y="98" fill="var(--color-text-muted)" font-size="10">2</text>
+              <text x="56" y="128" fill="var(--color-text-muted)" font-size="10">3</text>
+              <text x="126" y="72" text-anchor="middle" fill="var(--color-text)" font-size="11">I0</text>
+              <text x="186" y="102" text-anchor="middle" fill="var(--color-text)" font-size="11">I0</text>
+              <text x="246" y="132" text-anchor="middle" fill="var(--color-text)" font-size="11">I0</text>
+              <text x="420" y="88" fill="var(--color-text-muted)" font-size="10">… one stage active per cycle</text>
+            </g>
+          </svg>
+          <figcaption>
+            Without pipelining overlap, each cycle advances the same instruction to the next stage—latency
+            stacks sequentially (next section overlaps multiple instructions).
+          </figcaption>
+        </figure>
+        <div class="slow-path">
+          <h4>How to read the table row by row</h4>
+          <p>
+            Cycle 1: only fetch is active for <code>I0</code>—the instruction bits were not available
+            earlier. Cycle 2: fetch is done for this instruction; decode interprets operands. Cycle 3:
+            execute performs the core operation (add, compare, compute effective address—depends on opcode).
+            Cycle 4: memory stage touches data cache if needed; many ALU-only ops still pass through this
+            stage as a structural placeholder in 5-stage textbook pipelines. Cycle 5: write-back commits
+            the result to the architectural register file where later instructions expect it.
+          </p>
+          <p>
+            Your prior C knowledge helps here: imagine each machine instruction as several micro-steps.
+            The table counts those micro-steps across clock ticks for <em>one</em> instruction before we let
+            another instruction overlap any stage.
+          </p>
+        </div>
+        <div class="data-table-wrap">
+          <table class="data-table" aria-label="Single instruction timeline">
+            <thead>
+              <tr>
+                <th>Cycle</th>
+                <th>IF</th>
+                <th>ID</th>
+                <th>EX</th>
+                <th>MEM</th>
+                <th>WB</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>1</td>
+                <td>I0</td>
+                <td>—</td>
+                <td>—</td>
+                <td>—</td>
+                <td>—</td>
+              </tr>
+              <tr>
+                <td>2</td>
+                <td>—</td>
+                <td>I0</td>
+                <td>—</td>
+                <td>—</td>
+                <td>—</td>
+              </tr>
+              <tr>
+                <td>3</td>
+                <td>—</td>
+                <td>—</td>
+                <td>I0</td>
+                <td>—</td>
+                <td>—</td>
+              </tr>
+              <tr>
+                <td>4</td>
+                <td>—</td>
+                <td>—</td>
+                <td>—</td>
+                <td>I0</td>
+                <td>—</td>
+              </tr>
+              <tr>
+                <td>5</td>
+                <td>—</td>
+                <td>—</td>
+                <td>—</td>
+                <td>—</td>
+                <td>I0</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          <strong>Latency for this one instruction:</strong> 5 cycles from first fetch to writeback in
+          this toy. Pipelining does not remove these 5 steps—it overlaps <em>different</em> instructions
+          so the machine can start the next instruction before this one finishes.
+        </p>
+      </section>
+
+      <section id="c-fill" class="concept-section">
+        <h2>2c. Interactive — fill and drain with two instructions</h2>
+        <p>
+          Now imagine <code>I1</code> enters fetch <strong>one cycle after</strong> <code>I0</code>
+          (classic pipeline). Use <strong>Next cycle</strong> to watch both move. In the steady
+          middle, you can have one instruction <em>complete</em> per cycle even though each
+          instruction still takes 5 stages end-to-end.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 150" role="img" aria-labelledby="l2-fill-title">
+            <title id="l2-fill-title">Two instructions overlapping in pipeline stages</title>
+            <desc>Columns are stages and rows are cycles; instructions I0 and I1 occupy different stages in the same cycle during steady state.</desc>
+            <rect x="100" y="42" width="52" height="26" rx="4" fill="rgba(94,200,212,0.25)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="160" y="76" width="52" height="26" rx="4" fill="rgba(94,200,212,0.25)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="100" y="76" width="52" height="26" rx="4" fill="rgba(251,191,36,0.35)" stroke="#fbbf24" stroke-width="1.2" />
+            <g class="diagram-labels">
+              <text x="118" y="22" fill="var(--color-text)" font-size="11">IF</text>
+              <text x="178" y="22" fill="var(--color-text)" font-size="11">ID</text>
+              <text x="238" y="22" fill="var(--color-text)" font-size="11">EX</text>
+              <text x="298" y="22" fill="var(--color-text)" font-size="11">MEM</text>
+              <text x="358" y="22" fill="var(--color-text)" font-size="11">WB</text>
+              <text x="40" y="58" fill="var(--color-text-muted)" font-size="10">t</text>
+              <text x="126" y="60" text-anchor="middle" fill="var(--color-text)" font-size="11">I0</text>
+              <text x="40" y="92" fill="var(--color-text-muted)" font-size="10">t+1</text>
+              <text x="186" y="94" text-anchor="middle" fill="var(--color-text)" font-size="11">I0</text>
+              <text x="126" y="94" text-anchor="middle" fill="var(--color-text)" font-size="11">I1</text>
+              <text x="420" y="96" fill="var(--color-text-muted)" font-size="10">Steady state: several stages busy at once</text>
+            </g>
+          </svg>
+          <figcaption>
+            Once filled, different instructions occupy different stages in the same cycle—that overlap raises
+            throughput without shrinking per-instruction latency.
+          </figcaption>
+        </figure>
+        <div class="slow-path">
+          <h4>What you should notice while stepping</h4>
+          <p>
+            Early cycles: the pipeline is not full—some stages show empty slots. That is normal; it is
+            the fill phase. Middle cycles: two instruction labels may appear in different stages
+            simultaneously—overlap is happening. Late cycles: after the first instruction exits, the last
+            instruction still needs several cycles to finish—drain.
+          </p>
+          <p>
+            Throughput story: once full, this toy finishes one instruction per cycle at the rightmost
+            edge (WB) even though each individual instruction still needed five cycles from its own fetch
+            to its own writeback—latency vs throughput distinction again.
+          </p>
+        </div>
+        <div class="interactive-card" role="region" aria-labelledby="fill-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="fill-title">Step through the pipeline</h3>
+            <span class="interactive-badge">Step / reset</span>
+          </div>
+          <p style="margin-top: 0; font-size: 0.9rem" id="fill-narrative" aria-live="polite">
+            Cycle 0 (initial): nothing in the pipe yet. Click “Next cycle.”
+          </p>
+          <div class="pipe-visual" id="pipe-visual" aria-label="Pipeline stages"></div>
+          <div class="btn-group">
+            <button type="button" class="btn btn-primary" id="fill-next">Next cycle</button>
+            <button type="button" class="btn" id="fill-reset">Reset</button>
+          </div>
+          <p class="interactive-hint">
+            <strong>Notice:</strong> early cycles are the <strong>fill</strong> (pipe not full); after
+            <code>I0</code> leaves, later cycles are the <strong>drain</strong> for the last
+            instruction.
+          </p>
+        </div>
+      </section>
+
+      <section id="c-hazards" class="concept-section">
+        <h2>3. Hazards → RAW dependency → forwarding</h2>
+
+        <h3 style="font-size: 1.05rem; color: var(--color-text); margin-bottom: 0.5rem">3.1 What is a hazard?</h3>
+        <p>
+          A <strong>hazard</strong> means: “the next steps in the pipeline would violate program
+          order or use the wrong value if we naïvely overlap.” The hardware must insert
+          <strong>stall cycles (bubbles)</strong>, bypass values, or <strong>squash</strong> wrongly
+          fetched work (for branches).
+        </p>
+        <p>
+          In this lecture we focus on one common type of hazard: a <strong>data</strong> hazard.
+          Think of it as a timing mismatch: one instruction needs a value that another instruction
+          hasn’t produced <em>yet</em>.
+        </p>
+
+        <h3 style="font-size: 1.05rem; color: var(--color-text); margin-bottom: 0.5rem">
+          3.1a Three families of hazards (big picture)
+        </h3>
+        <p>
+          Hardware courses often group hazards into three families. You do not need every detail
+          now—just recognize the <em>flavor</em> of the problem.
+        </p>
+        <ul style="color: var(--color-text-muted); margin: 0 0 1rem; padding-left: 1.25rem">
+          <li>
+            <strong>Structural</strong> — not enough physical hardware to do two things at the same
+            time (e.g., one load/store port busy).
+          </li>
+          <li>
+            <strong>Data</strong> — an instruction needs a value another instruction is still
+            producing (RAW is the most common “forwarding” case).
+          </li>
+          <li>
+            <strong>Control</strong> — the CPU is not sure which instruction to fetch next (branches
+            and indirect jumps), covered in section 4.
+          </li>
+        </ul>
+        <div class="checkpoint" role="region" aria-label="Checkpoint: structural hazard">
+          <h3>Checkpoint D — which hazard is it?</h3>
+          <p>
+            Two instructions both need the same cycle of the only divider unit. That is mainly a
+            <strong>structural</strong> hazard, a <strong>data</strong> hazard, or a
+            <strong>control</strong> hazard?
+          </p>
+          <div class="btn-group">
+            <button class="btn btn-primary" type="button" data-check="d" data-choice="right">
+              Structural
+            </button>
+            <button class="btn" type="button" data-check="d" data-choice="wrong">Data (RAW)</button>
+            <button class="btn" type="button" data-check="d" data-choice="wrong">Control</button>
+          </div>
+          <p class="feedback info visible" id="fb-d" style="margin-top: 0.75rem">Choose an option.</p>
+        </div>
+
+        <h3 style="font-size: 1.05rem; color: var(--color-text); margin-bottom: 0.5rem">3.2 Data hazard: read-after-write (RAW)</h3>
+        <p>
+          The most common data hazard for our purposes: instruction B <strong>reads</strong> a
+          register that instruction A <strong>will write</strong>, but A has not completed the write
+          to the architected register file yet. That is a <strong>RAW</strong> hazard. Intuitively: B
+          needs a value that still “lives” in the middle of the pipeline for A.
+        </p>
+        <p>
+          A helpful mental picture: the value exists, but it is “in transit” inside the pipeline.
+          The question is: <strong>where</strong> can the next instruction get it from—do we wait for
+          it to arrive at the register file, or can we tap it earlier?
+        </p>
+        <p>
+          C programmers already write this pattern constantly:
+          <code style="display: block; margin: 0.5rem 0; font-size: 0.9rem">int t = a + b; int u = t + c;</code>
+          The second statement needs <code>t</code> after the first produces it. In hardware, registers
+          like <code>r1</code> are where such intermediate values often live after compilation—RAW is
+          the hazard that arises when those two machine instructions get too close in a pipeline without
+          forwarding or stalls.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 130" role="img" aria-labelledby="l2-raw-title">
+            <title id="l2-raw-title">Read-after-write dependency and forwarding bypass</title>
+            <desc>Instruction one writes register r1; instruction two reads r1; curved arrow shows forwarding from execute to execute.</desc>
+            <rect x="20" y="28" width="200" height="36" rx="6" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="20" y="82" width="200" height="36" rx="6" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <path d="M 220 44 Q 300 6 400 44" fill="none" stroke="var(--lecture-accent)" stroke-width="2" stroke-dasharray="5 3" />
+            <g class="diagram-labels" fill="var(--color-text)">
+              <text x="120" y="48" text-anchor="middle" font-size="12">I1: add r1 ← r2, r3</text>
+              <text x="120" y="58" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">(producer)</text>
+              <text x="120" y="102" text-anchor="middle" font-size="12">I2: sub r4 ← r1, r5</text>
+              <text x="120" y="112" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">(needs r1)</text>
+              <text x="340" y="22" fill="var(--lecture-accent)" font-size="11">Forward / bypass</text>
+              <text x="328" y="118" fill="var(--color-text-muted)" font-size="10">Tap result early → fewer bubbles</text>
+            </g>
+          </svg>
+          <figcaption>
+            RAW: the reader (I2) depends on the writer’s (I1) result. Forwarding feeds the value from an
+            earlier pipeline stage instead of waiting for write-back.
+          </figcaption>
+        </figure>
+
+        <h3 style="font-size: 1.05rem; color: var(--color-text); margin-bottom: 0.5rem">3.3 Forwarding (bypass)</h3>
+        <p>
+          Often the needed value already exists inside the pipeline (e.g., produced in the execute
+          stage) <em>before</em> it is written back to the register file. <strong>Forwarding</strong>
+          sends that value “sideways” to the stage that needs it, avoiding an extra wait. Without
+          forwarding, the pipeline may insert <strong>bubbles</strong> until the write reaches the
+          register file.
+        </p>
+        <p>
+          Forwarding does <em>not</em> violate program correctness: it is still using the same value
+          A would later write—just earlier. The tricky part is that forwarding logic must know
+          <strong>which</strong> in-flight instruction produces the value and ensure it forwards the
+          most recent one.
+        </p>
+
+        <div class="interactive-card" role="region" aria-labelledby="t-pipe-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="t-pipe-title">Interactive: 5-stage trace (toy)</h3>
+            <span class="interactive-badge">Toggle</span>
+          </div>
+          <p style="margin-top: 0; font-size: 0.9rem">
+            Below: <code>I1: add r1,r2,r3</code> then <code>I2: sub r4,r1,r5</code> — so
+            <code>I2</code> depends on <code>r1</code> produced by <code>I1</code> (RAW). Stages:
+            IF, ID, EX, MEM, WB. Toggle forwarding and compare where bubbles appear.
+          </p>
+          <div class="btn-group" style="margin-bottom: 1rem">
+            <button type="button" class="btn btn-primary" id="btn-fwd-on" aria-pressed="true">
+              Forwarding ON
+            </button>
+            <button type="button" class="btn" id="btn-fwd-off" aria-pressed="false">
+              Forwarding OFF
+            </button>
+          </div>
+          <div class="data-table-wrap">
+            <table class="data-table" id="pipe-table" aria-describedby="pipe-summary">
+              <thead>
+                <tr>
+                  <th>Cycle</th>
+                  <th>IF</th>
+                  <th>ID</th>
+                  <th>EX</th>
+                  <th>MEM</th>
+                  <th>WB</th>
+                </tr>
+              </thead>
+              <tbody id="pipe-body"></tbody>
+            </table>
+          </div>
+          <p class="interactive-hint" id="pipe-summary"></p>
+        </div>
+
+        <div class="checkpoint" role="region" aria-label="Checkpoint: RAW hazard">
+          <h3>Checkpoint C — spotting a RAW dependency</h3>
+          <p>
+            Suppose we run: <code>I1: r1 = r2 + r3</code> then <code>I2: r4 = r1 + r5</code>.
+            Which register creates the RAW dependency?
+          </p>
+          <div class="btn-group">
+            <button class="btn" type="button" data-check="c" data-choice="wrong">r4</button>
+            <button class="btn btn-primary" type="button" data-check="c" data-choice="right">r1</button>
+            <button class="btn" type="button" data-check="c" data-choice="wrong">r2</button>
+          </div>
+          <p class="feedback info visible" id="fb-c" style="margin-top: 0.75rem">
+            Choose an option.
+          </p>
+        </div>
+      </section>
+
+      <section id="c-spec" class="concept-section">
+        <h2>4. Control hazards and speculation</h2>
+        <p>
+          <strong>Control hazard:</strong> the CPU does not yet know which instruction comes next
+          (after a branch or indirect jump). Until it knows, fetching “past” the branch might fetch
+          the wrong instructions. Strategies include prediction (guess and possibly undo),
+          delay slots (historical), or waiting—each has a cost profile.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 140" role="img" aria-labelledby="l2-spec-title">
+            <title id="l2-spec-title">Branch prediction with correct path and speculative wrong path</title>
+            <desc>Branch diamond splits into predicted taken path solid and wrong path dashed that may be squashed.</desc>
+            <polygon points="260,22 300,52 260,82 220,52" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <line x1="300" y1="52" x2="380" y2="52" stroke="var(--lecture-accent)" stroke-width="2.5" />
+            <rect x="388" y="38" width="120" height="28" rx="4" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <line x1="220" y1="52" x2="120" y2="52" stroke="var(--color-text-muted)" stroke-width="2" stroke-dasharray="6 4" />
+            <rect x="8" y="38" width="108" height="28" rx="4" fill="var(--color-bg)" stroke="var(--color-border)" stroke-width="1.2" />
+            <g class="diagram-labels">
+              <text x="260" y="58" text-anchor="middle" fill="var(--color-text)" font-size="12">Br</text>
+              <text x="340" y="36" fill="var(--lecture-accent)" font-size="11">predicted path</text>
+              <text x="448" y="56" text-anchor="middle" fill="var(--color-text)" font-size="11">fetch stream</text>
+              <text x="62" y="56" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">not taken?</text>
+              <text x="260" y="118" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">
+                Wrong-path instructions may execute briefly then squash — cost grows with pipeline depth.
+              </text>
+            </g>
+          </svg>
+          <figcaption>
+            Fetch must guess where to read next bytes until the branch resolves; correct guesses feed the
+            pipe, wrong guesses waste work that deeper pipelines amplify.
+          </figcaption>
+        </figure>
+        <div class="slow-path">
+          <h4>Branches in C vs uncertainty in fetch (slow version)</h4>
+          <p>
+            In source code, an <code>if</code> chooses between bodies logically. In hardware, fetch is a
+            streaming process: it wants the next bytes of instructions to keep the pipeline fed. If the
+            machine does not yet know whether you take the branch, it must either pause fetch (stall,
+            bubbles) or guess and continue (speculation / prediction). Pausing is safe but slow; guessing
+            is fast but sometimes wrong.
+          </p>
+          <p>
+            When a guess is wrong, the CPU discards the wrong-path instructions before they mutate
+            architectural state—think “rollback,” except extremely fast and handled in hardware. The CPI
+            cost comes from wasted cycles and pipeline recovery, modeled coarsely by the penalty slider in
+            the playground below.
+          </p>
+        </div>
+        <h3 style="font-size: 1.05rem; color: var(--color-text); margin-bottom: 0.5rem">4.1 What has to be known?</h3>
+        <p>
+          For a simple conditional branch, the processor may need to know (a) the branch
+          <strong>condition</strong> (taken or not) and (b) the <strong>target address</strong> (where
+          to go if taken). The fetch unit wants to read bytes continuously; if the next PC is unknown,
+          it is guessing the stream.
+        </p>
+        <h3 style="font-size: 1.05rem; color: var(--color-text); margin-bottom: 0.5rem">4.2 Why depth hurts control</h3>
+        <p>
+          Deeper frontends (more pipeline stages before execute) can mean the branch is resolved
+          many cycles after you started fetching down a path. A wrong path wastes fetch bandwidth and
+          still needs a flush—hence a larger <strong>penalty in cycles</strong> (a toy link to
+          section 2’s depth slider and the calculator below).
+        </p>
+        <p>
+          Branches resolve late in deep pipelines. Common strategies: predict not-taken/taken,
+          BTB, delay slots (historically), or speculate past the branch. A wrong guess squashes
+          wrong-path work and pays a <strong>mispredict penalty</strong> proportional to pipeline
+          depth and frontend fetch bandwidth.
+        </p>
+        <div class="checkpoint" role="region" aria-label="Checkpoint: control vs data">
+          <h3>Checkpoint E — control hazard</h3>
+          <p>Which is the hallmark of a <strong>control</strong> hazard (not a RAW data hazard)?</p>
+          <div class="btn-group">
+            <button class="btn" type="button" data-check="e" data-choice="wrong">
+              Two instructions want the same register value too early
+            </button>
+            <button class="btn btn-primary" type="button" data-check="e" data-choice="right">
+              The next instruction address is not known yet
+            </button>
+            <button class="btn" type="button" data-check="e" data-choice="wrong">
+              Two instructions need the same hardware unit
+            </button>
+          </div>
+          <p class="feedback info visible" id="fb-e" style="margin-top: 0.75rem">Choose an option.</p>
+        </div>
+        <div class="interactive-card" role="region" aria-labelledby="t-spec-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="t-spec-title">Speculation penalty playground</h3>
+            <span class="interactive-badge">Calculator</span>
+          </div>
+          <div class="slider-row">
+            <label for="br-fraction">
+              Dynamic fraction of instructions that are branches
+              <span class="value-pill" id="br-f-out">0.20</span>
+            </label>
+            <input type="range" id="br-fraction" min="0.05" max="0.35" step="0.01" value="0.2" />
+          </div>
+          <div class="slider-row">
+            <label for="miss-rate">
+              Branch mispredict rate
+              <span class="value-pill" id="miss-out">0.08</span>
+            </label>
+            <input type="range" id="miss-rate" min="0.01" max="0.25" step="0.01" value="0.08" />
+          </div>
+          <div class="slider-row">
+            <label for="miss-pen">
+              Mispredict penalty (cycles)
+              <span class="value-pill" id="pen-out">15</span>
+            </label>
+            <input type="range" id="miss-pen" min="5" max="25" step="1" value="15" />
+          </div>
+          <div class="formula-live" id="spec-formula" aria-live="polite"></div>
+          <p class="interactive-hint">
+            <strong>Approximate CPI add-on from branches:</strong>
+            <code>f<sub>br</sub> × mispredict × penalty</code>. Tie this to Lecture 3 for smarter
+            predictors.
+          </p>
+        </div>
+      </section>
+
+      <section id="w320-l2" class="concept-section" aria-labelledby="w320-l2-h">
+        <h2 id="w320-l2-h">5. Worked example — RISC-V RAW: bypass vs one load-use bubble</h2>
+        <p>
+          <a href="#c-worked">Earlier</a> you aligned stage names. Here is the <strong>ISA-level dependency</strong> the
+          pipeline is satisfying—same program order, no speculation yet.
+        </p>
+        <h3 class="segment-subhead" id="w320-l2-a">A — back-to-back integer ops (forwarding usually enough)</h3>
+        <pre class="asm-listing">add  t0, t1, t2
+add  t3, t0, t0    <span class="cmt"># needs t0 from previous EX — bypass from EX/MEM</span></pre>
+        <h3 class="segment-subhead" id="w320-l2-b">B — use-after-load (classical 1-bubble on simple 5-stage models)</h3>
+        <pre class="asm-listing">lw   t0, 0(a0)
+add  t1, t0, t0    <span class="cmt"># t0 not ready at D of add → stall 1; see CSE-090 L6</span></pre>
+        <table class="exec-trace">
+          <thead>
+            <tr>
+              <th scope="col">Pattern</th>
+              <th scope="col">Why the hardware cares</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>RAW on INT ALU</td>
+              <td>Result is ready after EX; forwarding paths usually cover the distance without a lost cycle.</td>
+            </tr>
+            <tr>
+              <td>Load → dependent op</td>
+              <td>Data is only correct after M for a load; the next op’s D may be too early → bubble or more forwarding stages.</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="c-myths" class="concept-section" aria-labelledby="h-myths">
+        <h2 id="h-myths">6. Common misconceptions (read carefully)</h2>
+        <p style="color: var(--color-text-muted); margin-bottom: 1rem">
+          Read slowly—each myth pairs a tempting shortcut with a more accurate mental model. If anything
+          here still feels uncomfortable, re-read sections 2–4 above; pipelining always comes back to
+          overlap + hazards + recovery.
+        </p>
+        <div class="misconception-box" style="margin-top: 0">
+          <h3>“Pipelining makes each instruction finish in one cycle.”</h3>
+          <p>
+            No—each instruction still passes through the same stages. Pipelining raises
+            <strong>throughput</strong> in the best case, not necessarily single-cycle latency.
+          </p>
+          <p>
+            Students sometimes map “one instruction per cycle” onto “each instruction takes one cycle.”
+            The truth is subtler: in a filled pipeline, <em>one new instruction may retire per cycle on
+            average</em>, while each instruction still spends multiple cycles inside the machine from its
+            own birth (fetch) to its visible completion (writeback/retire).
+          </p>
+        </div>
+        <div class="misconception-box">
+          <h3>“Forwarding means the CPU skipped the add.”</h3>
+          <p>
+            It did not skip the work—it delivered the <strong>produced</strong> value earlier to a
+            dependent instruction. The add still happened in EX; the value was routed without waiting
+            for the register file writeback.
+          </p>
+          <p>
+            Analogy: you calculated <code>t</code> on scratch paper (execute) before filing it in the
+            official binder (register file). Your friend needs <code>t</code> immediately; you hand them
+            the scratch copy rather than waiting for notarization. The arithmetic still happened.
+          </p>
+        </div>
+        <div class="misconception-box">
+          <h3>“A deeper pipeline is always better.”</h3>
+          <p>
+            Deeper can mean higher <code>f</code>, but also larger branch penalties and more
+            complex bypass networks—this course only needs the <em>tradeoff intuition</em>.
+          </p>
+          <p>
+            Product examples you can feel: mobile chips sometimes choose shallower/efficient cores for
+            thermals; high-frequency gaming CPUs push depth and frequency but pay branch-mispredict taxes
+            on irregular control flow. Design is always multi-objective—no single knob wins every workload.
+          </p>
+        </div>
+      </section>
+
+      <section id="c-recap" class="lecture-recap" aria-labelledby="h-recap">
+        <h2 id="h-recap">7. Recap — you should be able to explain in your own words</h2>
+        <p style="margin: 0 0 0.75rem; font-size: 0.95rem; color: var(--color-text-muted)">
+          Cover these prompts aloud. If you stall, reopen the matching interactive and narrate what
+          changes cycle-by-cycle—that is the skill we are building, not memorizing five uppercase acronyms.
+        </p>
+        <ul>
+          <li>What a <strong>pipeline stage</strong> is and how overlap differs from serial execution.</li>
+          <li>Why <strong>fill</strong> and <strong>drain</strong> exist, and that steady-state throughput differs from one-instruction latency.</li>
+          <li>What a <strong>hazard</strong> is, and the difference between <strong>data / control / structural</strong> hazards (at a high level).</li>
+          <li>What a <strong>RAW</strong> dependency is, and what <strong>forwarding</strong> is trying to fix.</li>
+          <li>Why <strong>branches</strong> complicate the frontend and how a <strong>mispredict</strong> hurts CPI in a simple model.</li>
+          <li>How the five-stage table for one instruction extends mentally to two instructions moving at once.</li>
+          <li>Why deeper pipelines might raise GHz yet worsen branch-mispredict penalties in cycles (qualitative).</li>
+        </ul>
+        <p style="margin: 1rem 0 0; font-size: 0.9rem; color: var(--color-text-muted)">
+          Next: <a href="lecture-03.html">Lecture 3</a> (branch prediction) builds directly on the
+          control material here.
+        </p>
+      </section>
+
+      <nav class="lecture-pager" aria-label="Lecture navigation bottom">
+        <a href="lecture-01.html">← Lecture 1</a>
+        <span class="muted">Lecture 2</span>
+        <a href="lecture-03.html">Lecture 3 →</a>
+      </nav>
+
+      <footer class="lecture-footer">
+        <p>
+          <a href="../../../curriculum/courses/CSE-320/syllabus.md">Syllabus</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-320/lectures.md">Topic list</a>
+        </p>
+      </footer>
+    </main>
+
+    <script>
+      (function () {
+        /* ----- Warm-up checkpoints ----- */
+        function wireCheckpoint(id, correctText, wrongText) {
+          var fb = document.getElementById("fb-" + id);
+          document.querySelectorAll('[data-check="' + id + '"]').forEach(function (b) {
+            b.addEventListener("click", function () {
+              var ok = b.getAttribute("data-choice") === "right";
+              fb.className = "feedback " + (ok ? "success" : "info") + " visible";
+              fb.textContent = ok ? correctText : wrongText;
+            });
+          });
+        }
+        wireCheckpoint(
+          "a",
+          "Right: without pipelining, you only complete an instruction after all of its steps finish.",
+          "Not quite: serial execution completes the instruction only after all steps finish."
+        );
+        wireCheckpoint(
+          "b",
+          "Right: pipelining mainly improves throughput once the pipeline is full.",
+          "Not quite: pipelining doesn’t usually make one instruction’s start→finish latency smaller."
+        );
+        wireCheckpoint(
+          "c",
+          "Correct: I2 reads r1 which I1 writes — that’s the RAW dependency.",
+          "Not quite: RAW is about what I2 reads that I1 writes (here, r1)."
+        );
+        wireCheckpoint(
+          "d",
+          "Right: a shared hardware resource is a classic structural hazard.",
+          "Not quite: that’s about resource conflict, not dependence on a value (data) or PC (control)."
+        );
+        wireCheckpoint(
+          "e",
+          "Right: control hazards are about not knowing the next instruction address / path yet.",
+          "Not quite: the other options describe data (RAW) or structural conflict."
+        );
+
+        /* ----- Fill / drain: two-instruction pipeline toy (IF=0 … WB=4) ----- */
+        var fillT = 0;
+        var fillMax = 7;
+        var fillNarr = document.getElementById("fill-narrative");
+        var fillVis = document.getElementById("pipe-visual");
+        var labels = ["IF", "ID", "EX", "MEM", "WB"];
+
+        function fillCell(slot) {
+          if (!slot) return "—";
+          return slot;
+        }
+
+        function renderFill() {
+          var t = fillT;
+          var parts = [];
+          for (var s = 0; s < 5; s++) {
+            var i0 = t >= 1 && t <= 5 && t === 1 + s;
+            var i1 = t >= 2 && t <= 6 && t === 2 + s;
+            var cell = "";
+            if (i0 && i1) cell = "I0+I1";
+            else if (i0) cell = "I0";
+            else if (i1) cell = "I1";
+            parts.push(cell);
+          }
+          fillVis.innerHTML = "";
+          for (var j = 0; j < 5; j++) {
+            var div = document.createElement("div");
+            div.className = "pipe-stage" + (parts[j] && parts[j] !== "—" ? " active" : "");
+            div.innerHTML =
+              '<span class="tag">' +
+              labels[j] +
+              "</span>" +
+              fillCell(parts[j]);
+            fillVis.appendChild(div);
+          }
+
+          var msg;
+          if (t === 0) {
+            msg =
+              "Cycle 0: pipeline empty. Click “Next cycle” to fetch the first instruction into IF.";
+          } else if (t === 1) {
+            msg = "Cycle 1: only I0 has entered (fill begins).";
+          } else if (t >= 2 && t <= 4) {
+            msg =
+              "Cycle " +
+              t +
+              ": pipeline filling—two instructions in flight (I0 ahead of I1).";
+          } else if (t === 5) {
+            msg =
+              "Cycle 5: steady middle—I0 in WB, I1 in MEM (both moving).";
+          } else if (t === 6) {
+            msg = "Cycle 6: I0 has finished; I1 in WB (drain begins).";
+          } else {
+            msg = "Cycle 7: pipeline empty again (drain complete). Click reset to replay.";
+          }
+          fillNarr.textContent = msg;
+        }
+
+        function stepFill() {
+          if (fillT < fillMax) fillT++;
+          renderFill();
+        }
+        function resetFill() {
+          fillT = 0;
+          renderFill();
+        }
+        document.getElementById("fill-next").addEventListener("click", stepFill);
+        document.getElementById("fill-reset").addEventListener("click", resetFill);
+        renderFill();
+
+        var stagesEl = document.getElementById("stages");
+        var logicEl = document.getElementById("logic-depth");
+        function updDepth() {
+          var S = parseInt(stagesEl.value, 10);
+          var L = parseFloat(logicEl.value, 10);
+          document.getElementById("stages-out").textContent = String(S);
+          document.getElementById("logic-out").textContent = L.toFixed(2);
+          var clk = 1 / (S * L);
+          document.getElementById("ghz-model").textContent = clk.toFixed(3) + "×";
+          document.getElementById("penalty-cycles").textContent = String(S);
+        }
+        stagesEl.addEventListener("input", updDepth);
+        logicEl.addEventListener("input", updDepth);
+        updDepth();
+
+        var forwarding = true;
+        var btnOn = document.getElementById("btn-fwd-on");
+        var btnOff = document.getElementById("btn-fwd-off");
+
+        function setFwd(on) {
+          forwarding = on;
+          btnOn.setAttribute("aria-pressed", on ? "true" : "false");
+          btnOff.setAttribute("aria-pressed", on ? "false" : "true");
+          renderPipe();
+        }
+        btnOn.addEventListener("click", function () {
+          setFwd(true);
+        });
+        btnOff.addEventListener("click", function () {
+          setFwd(false);
+        });
+
+        function renderPipe() {
+          var tbody = document.getElementById("pipe-body");
+          tbody.innerHTML = "";
+          var summary = document.getElementById("pipe-summary");
+
+          /* Toy schedules: cycle rows 1..N, cells stage content */
+          var rows;
+          if (forwarding) {
+            rows = [
+              ["1", "I1:IF", "—", "—", "—", "—"],
+              ["2", "I2:IF", "I1:ID", "—", "—", "—"],
+              ["3", "—", "I2:ID", "I1:EX", "—", "—"],
+              ["4", "—", "—", "I2:EX", "I1:MEM", "—"],
+              ["5", "—", "—", "—", "I2:MEM", "I1:WB"],
+              ["6", "—", "—", "—", "—", "I2:WB"],
+            ];
+            summary.innerHTML =
+              "<strong>Forwarding ON:</strong> <code>I2</code> reaches EX with <code>r1</code> supplied by <strong>forwarding</strong> from <code>I1</code> (toy 5-stage trace—no bubbles).";
+          } else {
+            rows = [
+              ["1", "I1:IF", "—", "—", "—", "—"],
+              ["2", "I2:IF", "I1:ID", "—", "—", "—"],
+              ["3", "bubble", "I2:ID", "I1:EX", "—", "—"],
+              ["4", "bubble", "bubble", "I2:ID", "I1:MEM", "—"],
+              ["5", "bubble", "bubble", "bubble", "I2:EX", "I1:WB"],
+              ["6", "—", "—", "—", "I2:MEM", "—"],
+              ["7", "—", "—", "—", "—", "I2:WB"],
+            ];
+            summary.innerHTML =
+              "<strong>Forwarding OFF:</strong> RAW on <code>r1</code> forces <strong>bubbles</strong> (stalls) before <code>I2</code> can execute—register file write isn’t visible yet.";
+          }
+
+          rows.forEach(function (r) {
+            var tr = document.createElement("tr");
+            r.forEach(function (cell, j) {
+              var td = document.createElement("td");
+              td.textContent = cell;
+              if (cell.indexOf("bubble") >= 0) td.className = "bubble";
+              if (forwarding && cell.indexOf("I2:EX") >= 0) td.className = "forward";
+              tr.appendChild(td);
+            });
+            tbody.appendChild(tr);
+          });
+        }
+        renderPipe();
+
+        function updSpec() {
+          var fb = parseFloat(document.getElementById("br-fraction").value, 10);
+          var mr = parseFloat(document.getElementById("miss-rate").value, 10);
+          var pen = parseFloat(document.getElementById("miss-pen").value, 10);
+          document.getElementById("br-f-out").textContent = fb.toFixed(2);
+          document.getElementById("miss-out").textContent = mr.toFixed(2);
+          document.getElementById("pen-out").textContent = String(pen);
+          var addCpi = fb * mr * pen;
+          document.getElementById("spec-formula").innerHTML =
+            "ΔCPI<sub>branches</sub> ≈ " +
+            fb.toFixed(2) +
+            " × " +
+            mr.toFixed(2) +
+            " × " +
+            pen +
+            " = <span class=\"hl\">" +
+            addCpi.toFixed(3) +
+            "</span>";
+        }
+        ["br-fraction", "miss-rate", "miss-pen"].forEach(function (id) {
+          document.getElementById(id).addEventListener("input", updSpec);
+        });
+        updSpec();
+      })();
+    </script>
+  </body>
+</html>

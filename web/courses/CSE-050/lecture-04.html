@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CSE-050 · Lecture 4 · Timing</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700&family=JetBrains+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../../styles/course-lecture.css" />
+    <style>
+      :root {
+        --lecture-accent: #06b6d4;
+      }
+    </style>
+  </head>
+  <body>
+    <a class="lecture-skip" href="#main">Skip to lesson content</a>
+    <header class="lecture-header">
+      <div class="lecture-header-inner">
+        <nav class="lecture-breadcrumb" aria-label="Breadcrumb">
+          <a href="../../../curriculum/course-catalog.md">Curriculum</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-050/syllabus.md">CSE-050</a>
+          · Lecture 4
+        </nav>
+        <div class="lecture-title-block">
+          <h1>Lecture 4 — Timing: propagation, hazards, and why registers sample</h1>
+          <p class="lecture-meta">Digital Logic &amp; Design · Online · Interactive</p>
+        </div>
+      </div>
+    </header>
+    <main id="main" class="lecture-main">
+      <nav class="lecture-pager">
+        <a href="lecture-03.html">← L3</a>
+        <span class="muted">L4 / 10</span>
+        <a href="lecture-05.html">L5 →</a>
+      </nav>
+
+      <section class="lecture-spine" aria-labelledby="lecture-spine-4">
+        <h2 id="lecture-spine-4">Lecture spine</h2>
+        <p class="lecture-spine-source">
+          Mirrors the expanded outline in
+          <a href="../../../curriculum/courses/CSE-050/lectures.md"><code>CSE-050/lectures.md</code></a>
+          (<strong>Lecture 4</strong> — Timing: propagation, hazards, and why registers sample).
+        </p>
+        <p class="lecture-builds-on">
+          <strong>Builds on:</strong> L3 (paths through combinational clouds); L2 (algebraic equivalence). <em>Mini-bridge:</em> two circuits same truth table, different transient behavior.
+        </p>
+        <h3 class="teachable-lines-heading">Teachable lines (12)</h3>
+        <ol class="teachable-lines">
+          <li>Define <strong>propagation delay</strong> \(t_{pd}\) along a <strong>critical path</strong> as dominant limiter of <strong>combinational settling time</strong> in the slowest case.</li>
+          <li>Contrast <strong>contamination delay</strong> \(t_{cd}\) (“earliest invalidation”) vs <strong>propagation</strong> (“latest stabilization”)—optional depth for honors track; core course can emphasize \(t_{pd}\) first.</li>
+          <li>Explain <strong>static hazard</strong>: momentary wrong output while inputs hold steady due to reconvergent paths—mitigate by <strong>consensus terms</strong> / redundant covers (concept + tiny example).</li>
+          <li>Explain <strong>dynamic hazard</strong> as multiple transitions—pointer only unless cohort needs depth.</li>
+          <li>Motivate <strong>synchronous discipline</strong>: <strong>flip-flops</strong> sample <strong>once per cycle</strong> after combinational logic has settled—<strong>clock period ≥ critical path + setup + skew budget</strong> (first-order inequality).</li>
+          <li>Preview <strong>setup time</strong> \(t_{su}\) and <strong>hold time</strong> \(t_h\) as <strong>contract windows</strong> around the sampling clock edge (deepen Lecture 5).</li>
+          <li>Introduce <strong>clock skew</strong> between registers as shrinking effective cycle time—why CAD tools fight skew.</li>
+          <li>Describe <strong>metastability</strong> when <strong>async</strong> meets <strong>clocked</strong> domain—need <strong>synchronizer</strong> chains; probability decreases with <strong>wait time</strong> (qualitative MTBF story).</li>
+          <li>Tie “<strong>software timing illusions</strong>” to hardware: <code>CSE-090</code> assumes <strong>ISA</strong> steps; real machines pipeline—digital timing is why microarchitecture matters.</li>
+          <li>Exercise: annotate a tiny circuit with rough delays; identify critical path; choose safe clock lower bound <strong>before</strong> FF timing numbers added.</li>
+          <li>Reinforce <strong>simulation</strong>: waveforms reveal glitches algebra hides.</li>
+          <li>Misconception pass: “same Boolean ⇒ same timing”; “setup/hold only matter at GHz.”</li>
+        </ol>
+      </section>
+
+      <p class="lead-in">
+        Truth tables lie about <strong>when</strong> outputs settle. <strong>Propagation delay</strong>,
+        <strong>hazards</strong>, and <strong>clocked sampling</strong> explain why waveform simulation is mandatory—and why
+        <code>CSE-090</code> cares about CPI.
+      </p>
+
+      <aside class="lecture-outline" aria-labelledby="outline-heading">
+        <h2 id="outline-heading">On this page</h2>
+        <ol>
+          <li><a href="#l4-a">Critical path</a></li>
+          <li><a href="#l4-b">Hazards</a></li>
+          <li><a href="#l4-c">Setup / hold / skew</a></li>
+          <li><a href="#l4-d">Interactives</a></li>
+          <li><a href="#l4-recap">Recap</a></li>
+        </ol>
+      </aside>
+
+      <div class="lecture-warmup">
+        <h2 id="l4-a">Segment A — Delay along paths</h2>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 160" role="img" aria-labelledby="l4rec-title">
+            <title id="l4rec-title">Reconvergent paths</title>
+            <circle cx="80" cy="80" r="8" fill="var(--lecture-accent)" />
+            <path d="M 88 80 L 160 48" stroke="var(--color-text-muted)" stroke-width="2" />
+            <path d="M 88 80 L 160 112" stroke="var(--color-text-muted)" stroke-width="2" />
+            <rect x="160" y="32" width="56" height="32" rx="6" fill="var(--color-surface-raised)" stroke="var(--color-border)" />
+            <rect x="160" y="96" width="56" height="32" rx="6" fill="var(--color-surface-raised)" stroke="var(--color-border)" />
+            <text x="188" y="52" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">slow</text>
+            <text x="188" y="116" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">fast</text>
+            <path d="M 216 48 L 280 80" stroke="var(--color-text-muted)" stroke-width="2" />
+            <path d="M 216 112 L 280 80" stroke="var(--color-text-muted)" stroke-width="2" />
+            <polygon points="300,72 328,80 300,88" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <text x="360" y="84" fill="var(--color-text)" font-size="12">OR reconverge</text>
+            <g class="diagram-labels">
+              <text x="260" y="142" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">
+                Unequal delays ⇒ transient glitch possible while inputs static
+              </text>
+            </g>
+          </svg>
+          <figcaption>Algebra may merge terms; physics keeps separate arrival times.</figcaption>
+        </figure>
+
+        <div class="interactive-card" role="region" aria-labelledby="l4-path-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="l4-path-title">Path delay calculator</h3>
+            <span class="interactive-badge">Max of sums</span>
+          </div>
+          <p style="margin-top: 0">
+            Three parallel stem paths (units). Critical path = <strong>maximum</strong> delay among paths that matter for
+            your cone.
+          </p>
+          <div class="slider-row">
+            <label for="l4-d1">Path α <span class="value-pill" id="l4-d1-out">3</span></label>
+            <input type="range" id="l4-d1" min="1" max="12" step="1" value="3" />
+          </div>
+          <div class="slider-row">
+            <label for="l4-d2">Path β <span class="value-pill" id="l4-d2-out">7</span></label>
+            <input type="range" id="l4-d2" min="1" max="12" step="1" value="7" />
+          </div>
+          <p class="formula-live" id="l4-path-out" aria-live="polite"></p>
+        </div>
+
+        <h2 id="l4-b">Segment B — Static hazards</h2>
+        <p>
+          When two reconvergent paths differ, the output can <strong>glitch</strong> during a Boolean transition even if Karnaugh maps
+          say “should be 1.” Consensus terms / redundant covers suppress many static hazards (trade area).
+        </p>
+
+        <div class="interactive-card" role="region" aria-labelledby="l4-gl-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="l4-gl-title">Glitch intuition</h3>
+            <span class="interactive-badge">Compare delays</span>
+          </div>
+          <p style="margin-top: 0">
+            If the “fast” branch wins briefly while the slow branch still carries an old value, AND/OR combining them can
+            pulse wrong.
+          </p>
+          <div class="slider-row">
+            <label for="l4-gap">Delay gap (fast vs slow branch) <span class="value-pill" id="l4-gap-out">4</span></label>
+            <input type="range" id="l4-gap" min="0" max="10" step="1" value="4" />
+          </div>
+          <p class="formula-live" id="l4-gl-out" aria-live="polite"></p>
+        </div>
+
+        <h2 id="l4-c">Segment C — Registers quantize time</h2>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 120" role="img" aria-labelledby="l4sh-title">
+            <title id="l4sh-title">Setup and hold windows</title>
+            <path d="M 40 90 L 480 90" stroke="var(--color-border)" stroke-width="2" />
+            <polygon points="200,78 210,90 200,102" fill="var(--lecture-accent)" />
+            <text x="210" y="72" fill="var(--color-text)" font-size="12">active edge</text>
+            <rect x="120" y="56" width="72" height="28" rx="4" fill="rgba(6,182,212,0.2)" stroke="var(--lecture-accent)" stroke-width="1" />
+            <text x="156" y="74" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">t_su</text>
+            <rect x="248" y="56" width="56" height="28" rx="4" fill="rgba(245,158,11,0.2)" stroke="#f59e0b" stroke-width="1" />
+            <text x="276" y="74" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">t_h</text>
+            <g class="diagram-labels">
+              <text x="260" y="114" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">
+                Data must be stable before edge (setup) and after edge (hold)—vendor curves in datasheets
+              </text>
+            </g>
+          </svg>
+          <figcaption>Lecture 5 tightens numbers; here: contracts exist.</figcaption>
+        </figure>
+
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 88" role="img" aria-labelledby="l4sync-title">
+            <title id="l4sync-title">Two flip-flop synchronizer</title>
+            <rect x="48" y="28" width="56" height="40" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="132" y="28" width="56" height="40" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="216" y="28" width="56" height="40" rx="8" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <text x="76" y="52" text-anchor="middle" fill="var(--color-text)" font-size="11">FF</text>
+            <text x="160" y="52" text-anchor="middle" fill="var(--color-text)" font-size="11">FF</text>
+            <text x="244" y="52" text-anchor="middle" fill="var(--color-text)" font-size="11">use</text>
+            <text x="140" y="74" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">wait reduces P(meta)</text>
+          </svg>
+          <figcaption>Async → clock domain: latency buys MTBF.</figcaption>
+        </figure>
+
+        <h2 id="l4-d">Clock budget interactive</h2>
+        <div class="interactive-card" role="region" aria-labelledby="l4-budget-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="l4-budget-title">Period vs logic + skew</h3>
+            <span class="interactive-badge">Inequality toy</span>
+          </div>
+          <div class="slider-row">
+            <label for="l4-tpd">Combinational t_pd <span class="value-pill" id="l4-tpd-out">8</span></label>
+            <input type="range" id="l4-tpd" min="1" max="20" step="1" value="8" />
+          </div>
+          <div class="slider-row">
+            <label for="l4-skew">Clock skew <span class="value-pill" id="l4-skew-out">1</span></label>
+            <input type="range" id="l4-skew" min="0" max="5" step="1" value="1" />
+          </div>
+          <div class="slider-row">
+            <label for="l4-tsu">Setup t_su <span class="value-pill" id="l4-tsu-out">1</span></label>
+            <input type="range" id="l4-tsu" min="0" max="4" step="1" value="1" />
+          </div>
+          <p class="formula-live" id="l4-budget-out" aria-live="polite"></p>
+        </div>
+
+        <div class="checkpoint" role="region" aria-label="Same Boolean">
+          <h3>Checkpoint</h3>
+          <p>Two circuits have identical truth tables but different transient waveforms. Same Boolean?</p>
+          <div class="btn-group">
+            <button type="button" class="btn btn-primary" data-check="l4bool" data-choice="right">Yes — same logical function</button>
+            <button type="button" class="btn" data-check="l4bool" data-choice="wrong">No — they must differ logically</button>
+          </div>
+          <p class="feedback info visible" id="fb-l4bool" style="margin-top: 0.75rem"></p>
+        </div>
+      </div>
+
+      <section id="l4-recap" class="lecture-recap">
+        <h2>Recap</h2>
+        <ul>
+          <li>Critical path sets combinational settling budget.</li>
+          <li>Hazards come from timing, not from truth-table disagreement.</li>
+          <li>Flip-flops sample once per cycle; setup/hold + skew eat period.</li>
+          <li>Metastability managed with synchronizers—not wishful thinking.</li>
+        </ul>
+        <p style="margin: 1rem 0 0; font-size: 0.9rem; color: var(--color-text-muted)">
+          Next: <a href="lecture-05.html">Lecture 5</a> — latches &amp; flip-flops.
+        </p>
+      </section>
+
+      <nav class="lecture-pager">
+        <a href="lecture-03.html">← L3</a>
+        <a href="lecture-05.html">L5 →</a>
+      </nav>
+      <footer class="lecture-footer">
+        <p><a href="index.html">all lectures</a></p>
+      </footer>
+    </main>
+    <script>
+      (function () {
+        function wireCheckpoint(id, ok, bad) {
+          var fb = document.getElementById("fb-" + id);
+          if (!fb) return;
+          document.querySelectorAll('[data-check="' + id + '"]').forEach(function (b) {
+            b.addEventListener("click", function () {
+              var good = b.getAttribute("data-choice") === "right";
+              fb.className = "feedback " + (good ? "success" : "info") + " visible";
+              fb.textContent = good ? ok : bad;
+            });
+          });
+        }
+        wireCheckpoint(
+          "l4bool",
+          "Logical equivalence is about steady-state truth; timing is extra physics.",
+          "Truth tables describe F; waveforms add delay."
+        );
+
+        function bindSlider(id, outId, fn) {
+          var el = document.getElementById(id);
+          var o = document.getElementById(outId);
+          el.addEventListener("input", function () {
+            o.textContent = el.value;
+            fn();
+          });
+          o.textContent = el.value;
+        }
+        function updPath() {
+          var a = parseInt(document.getElementById("l4-d1").value, 10);
+          var b = parseInt(document.getElementById("l4-d2").value, 10);
+          document.getElementById("l4-path-out").textContent =
+            "max(" + a + ", " + b + ") = " + Math.max(a, b) + " — use full cone analysis in real designs.";
+        }
+        bindSlider("l4-d1", "l4-d1-out", updPath);
+        bindSlider("l4-d2", "l4-d2-out", updPath);
+        updPath();
+
+        function updGl() {
+          var g = parseInt(document.getElementById("l4-gap").value, 10);
+          document.getElementById("l4-gl-out").textContent =
+            g === 0
+              ? "Branches matched — fewer glitch opportunities (still verify!)."
+              : "Gap " +
+                g +
+                ": larger skew between reconvergent paths tends to widen glitch windows in simulations.";
+        }
+        bindSlider("l4-gap", "l4-gap-out", updGl);
+        updGl();
+
+        function updBudget() {
+          var tpd = parseInt(document.getElementById("l4-tpd").value, 10);
+          var skew = parseInt(document.getElementById("l4-skew").value, 10);
+          var tsu = parseInt(document.getElementById("l4-tsu").value, 10);
+          var need = tpd + skew + tsu;
+          document.getElementById("l4-budget-out").textContent =
+            "Rule-of-thumb lower bound on clock period ≥ t_pd + t_skew + t_su ≈ " + need + " (units) — ignore hold here.";
+        }
+        bindSlider("l4-tpd", "l4-tpd-out", updBudget);
+        bindSlider("l4-skew", "l4-skew-out", updBudget);
+        bindSlider("l4-tsu", "l4-tsu-out", updBudget);
+        updBudget();
+      })();
+    </script>
+  </body>
+</html>

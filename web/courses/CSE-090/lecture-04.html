@@ -1,0 +1,787 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CSE-090 · Lecture 4 · Calling conventions + stack</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700&family=JetBrains+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../../styles/course-lecture.css" />
+    <style>
+      :root {
+        --lecture-accent: #fbbf24;
+      }
+    </style>
+  </head>
+  <body>
+    <a class="lecture-skip" href="#main">Skip to lesson content</a>
+
+    <header class="lecture-header">
+      <div class="lecture-header-inner">
+        <nav class="lecture-breadcrumb" aria-label="Breadcrumb">
+          <a href="../../../curriculum/course-catalog.md">Curriculum</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-090/syllabus.md">CSE-090</a>
+          · Lecture 4
+        </nav>
+        <div class="lecture-title-block">
+          <h1>Lecture 4 — Calling conventions + stack</h1>
+          <p class="lecture-meta">Computer Organization &amp; Assembly · Online · Interactive</p>
+        </div>
+      </div>
+    </header>
+
+    <main id="main" class="lecture-main">
+      <nav class="lecture-pager" aria-label="Lecture navigation">
+        <a href="lecture-03.html">← Lecture 3</a>
+        <span class="muted">CSE-090 · L4 / 10</span>
+        <a href="lecture-05.html">Lecture 5 →</a>
+      </nav>
+
+                                                                  <section class="lecture-spine" aria-labelledby="lecture-spine-4">
+        <h2 id="lecture-spine-4">Lecture spine</h2>
+        <p class="lecture-spine-source">
+          Mirrors the expanded outline in
+          <a href="../../../curriculum/courses/CSE-090/lectures.md"><code>CSE-090/lectures.md</code></a>
+          (<strong>Lecture 4</strong> — Calling conventions + stack).
+        </p>
+        <p class="lecture-builds-on">
+          <strong>Builds on:</strong> L3 (calls preview, alignment); L1 (ABI definition). <em>Concrete syntax:</em> <strong>RISC-V RV64</strong> ELF psABI unless noted.
+        </p>
+        <h3 class="teachable-lines-heading">Teachable lines (12)</h3>
+        <ol class="teachable-lines">
+          <li>State <strong>stack growth</strong> toward <strong>lower addresses</strong> and allocate/free via <strong><code>addi sp</code></strong> (no hardware push/pop).</li>
+          <li>Apply <strong>16-byte SP alignment</strong> before calls (RV64 psABI) and name <strong>red-zone</strong> idea where platforms define it.</li>
+          <li>Enumerate <strong>frame contents</strong>: saved <strong>ra</strong>, callee-saved <strong>s0–s11</strong>, locals/spills, <strong>outgoing args</strong> for the next call.</li>
+          <li>Connect <strong>prologue/epilogue</strong> to concrete <strong><code>sd</code></strong> / <strong><code>ld</code></strong> sequences; optional <strong>frame pointer</strong> <strong><code>s0</code></strong> for debuggers.</li>
+          <li>Separate <strong>caller-saved</strong> (<strong>t0–t6</strong>, <strong>a0–a7</strong>) vs <strong>callee-saved</strong> (<strong>s0–s11</strong>) obligations across a <strong><code>jal</code></strong>.</li>
+          <li>Trace <strong><code>jal</code></strong> / <strong><code>jalr</code></strong>: <strong><code>jal rd, label</code></strong> writes <strong>PC+4</strong> into <strong><code>rd</code></strong> (usually <strong><code>ra</code></strong>); <strong><code>ret</code></strong> ≡ <strong><code>jalr zero, 0(ra)</code></strong> (pseudoinstruction).</li>
+          <li>Explain <strong>leaf</strong> vs <strong>non-leaf</strong>: any callee that performs <strong><code>jal</code></strong> must preserve <strong><code>ra</code></strong> (usually spill <strong><code>ra</code></strong> first).</li>
+          <li>Explain <strong>scalar returns</strong> in <strong>a0</strong>/<strong>a1</strong> and <strong>large struct return</strong> via hidden buffer pointer (ABI-specific pattern).</li>
+          <li>Cover <strong>variadic</strong> argument overflow from registers onto the stack; <strong>format-string</strong> type hazards.</li>
+          <li>Tie <strong>DWARF</strong> unwind info and symbols to <strong>backtraces</strong> under <strong>inlining</strong>/<strong><code>-O</code></strong>.</li>
+          <li>Read a short <strong>RV64 listing</strong> and narrate <strong>register + stack</strong> state after each instruction (execution walkthrough).</li>
+          <li>Preserve <strong>caller-saved</strong> temps across a nested <strong><code>jal</code></strong> by spill/reload or register choice.</li>
+        </ol>
+      </section>
+
+      <p class="lead-in">
+        The <strong>ABI</strong> specifies how arguments arrive, where return values go, which registers must
+        survive calls, and how the <strong>stack</strong> grows. This course’s concrete examples follow the
+        <strong>RISC-V</strong> calling convention (<code>a0</code>–<code>a7</code> arguments, return values in
+        <code>a0</code>/<code>a1</code>, <code>ra</code> for the link register, callee-saved <code>s0</code>–<code>s11</code>,
+        <code>sp</code> descending). Debuggers show stack frames because the ABI pins a repeatable layout—violations appear as
+        “works until I call <code>printf</code>.”
+      </p>
+
+      <div class="grounding-box lecture-segment-map">
+        <h3>How this lecture is structured</h3>
+        <p style="margin: 0">
+          Sub-topics first appear in
+          <a href="../../../curriculum/courses/CSE-090/lectures.md"><code>lectures.md</code> → Lecture 4</a>.
+          Segments <strong>A–D</strong> stack discipline → frames → register rules → variadic / debugging caveats; segment
+          <strong>E</strong> is <strong>instruction-level execution walkthroughs</strong> (PC, <code>sp</code>,
+          <code>ra</code>, nested calls).
+        </p>
+      </div>
+
+      <section id="l4-ref-abi" class="concept-section" aria-labelledby="l4-ref-h">
+        <h2 id="l4-ref-h">Reference — RV64 registers &amp; control-transfer ops</h2>
+        <p>
+          Concrete listings below use the usual <strong>Unix ELF psABI for RV64</strong> (LP64). Role beats hardware
+          index—your debugger shows ABI names (<code>a0</code>, <code>s3</code>) even though instructions encode
+          <code>x10</code>, <code>x19</code>, …
+        </p>
+
+        <table class="abi-reg-table">
+          <thead>
+            <tr>
+              <th scope="col">ABI name</th>
+              <th scope="col">Hardware</th>
+              <th scope="col">Preserved across your call?</th>
+              <th scope="col">Typical use</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>zero</code></td>
+              <td>x0</td>
+              <td>n/a</td>
+              <td>Hard-wired zero (discard result targets)</td>
+            </tr>
+            <tr>
+              <td><code>ra</code></td>
+              <td>x1</td>
+              <td>You save if you call again</td>
+              <td>
+                Return link — <strong><code>jal</code></strong> writes <strong>PC&nbsp;+&nbsp;4</strong> here when <code>rd=ra</code>
+              </td>
+            </tr>
+            <tr>
+              <td><code>sp</code></td>
+              <td>x2</td>
+              <td>callee keeps meaningful</td>
+              <td>Stack pointer — points at current stack top</td>
+            </tr>
+            <tr>
+              <td><code>t0</code>–<code>t6</code></td>
+              <td>x5–x7, x28–x31</td>
+              <td><strong>No</strong> (caller-saved)</td>
+              <td>Temporaries; assume smashed after any <code>jal</code></td>
+            </tr>
+            <tr>
+              <td><code>a0</code>–<code>a7</code></td>
+              <td>x10–x17</td>
+              <td><strong>No</strong> (caller-saved)</td>
+              <td>First eight argument slots — <code>a0</code>/<code>a1</code> also return scalars</td>
+            </tr>
+            <tr>
+              <td><code>s0</code>–<code>s11</code></td>
+              <td>x8–x9, x18–x27</td>
+              <td><strong>Yes</strong> if callee uses them</td>
+              <td>Callee-saved — spill in prologue / reload in epilogue</td>
+            </tr>
+          </tbody>
+        </table>
+        <p style="font-size: 0.9rem; color: var(--color-text-muted)">
+          Floating-point arguments use <code>fa0</code>… separately; variadic calls spill excess integer args to the stack.
+          Bare-metal toolchains sometimes diverge—always read your vendor’s ABI sheet.
+        </p>
+
+        <h3 id="l4-jal-sem">How <code>jal</code>, <code>jalr</code>, and <code>ret</code> advance execution</h3>
+        <ul>
+          <li>
+            <strong><code>jal rd, target</code></strong> — writes <code>rd ← PC+4</code> where that PC+4 is the address of
+            the instruction <em>immediately after</em> this <code>jal</code>; then sets <strong>PC ← target</strong>
+            (PC-relative). Typical call: <code>jal ra, foo</code> so the return PC lands in <code>ra</code>.
+          </li>
+          <li>
+            <strong><code>jalr rd, imm(rs1)</code></strong> — writes link the same way, then <strong>PC ← rs1 + imm</strong>
+            (after masking LSB for alignment). Returns use <code>jalr zero, 0(ra)</code> so no link register is written.
+          </li>
+          <li>
+            <strong><code>ret</code></strong> is a pseudoinstruction for that return sequence — control resumes at the PC
+            previously stored in <code>ra</code> by the matching <code>jal</code>.
+          </li>
+          <li>
+            Far calls may compile as <code>auipc</code> + <code>jalr ra</code> pairs; mentally identical story for us:
+            <strong>something</strong> must put the address following the call instruction into <code>ra</code> before
+            jumping.
+          </li>
+        </ul>
+      </section>
+
+      <div id="c-warmup" class="lecture-warmup">
+        <h2>Start here — stack picture</h2>
+        <div class="grounding-box">
+          <h3>Convention</h3>
+          <p style="margin: 0">
+            On common 64-bit ABIs the stack grows toward <strong>lower addresses</strong>. Decrement SP to
+            allocate; increment to deallocate. The area below SP may be a red zone (callee may use without
+            adjusting SP)—platform-specific.
+          </p>
+        </div>
+
+        <h3 id="l4-seg-a">Segment A — Stack discipline</h3>
+
+        <h4 class="segment-subhead" id="l4-a1">A1 — Stack grows toward lower addresses</h4>
+        <p>
+          <strong>Allocate</strong> locals and outgoing argument areas by decreasing the stack pointer; <strong>free</strong> by
+          restoring it—whether the compiler uses explicit push/pop or subtract/add SP is a lowering detail. Diagrams usually
+          draw stacks downward so “below SP” reads visually as lower addresses.
+        </p>
+
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 200" role="img" aria-labelledby="o4-st-title">
+            <title id="o4-st-title">Stack addresses decrease downward in the diagram</title>
+            <rect x="200" y="32" width="200" height="40" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="200" y="80" width="200" height="40" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="200" y="128" width="200" height="40" rx="8" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <polygon points="300,16 308,26 292,26" fill="var(--lecture-accent)" />
+            <line x1="300" y1="26" x2="300" y2="32" stroke="var(--lecture-accent)" stroke-width="2" />
+            <g class="diagram-labels">
+              <text x="48" y="56" text-anchor="start" fill="var(--color-text-muted)" font-size="11">high addr ↑</text>
+              <text x="420" y="56" text-anchor="start" fill="var(--color-text)" font-size="12">caller slots</text>
+              <text x="420" y="104" text-anchor="start" fill="var(--color-text)" font-size="12">callee frame body</text>
+              <text x="420" y="152" text-anchor="start" fill="var(--color-text)" font-size="12">SP points here</text>
+              <text x="300" y="184" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">push / alloc = subtract SP</text>
+            </g>
+          </svg>
+          <figcaption>
+            Boxes are stacked vertically; descriptive text sits to the right so it never crosses rectangles.
+          </figcaption>
+        </figure>
+
+        <div class="checkpoint" role="region" aria-label="Checkpoint stack direction">
+          <h3>Checkpoint — allocate stack space</h3>
+          <p>To allocate 32 bytes on a descending stack, SP typically:</p>
+          <div class="btn-group">
+            <button class="btn btn-primary" type="button" data-check="o4a" data-choice="right">Subtract 32 from SP</button>
+            <button class="btn" type="button" data-check="o4a" data-choice="wrong">Add 32 to SP</button>
+            <button class="btn" type="button" data-check="o4a" data-choice="wrong">XOR SP with 32</button>
+          </div>
+          <p class="feedback info visible" id="fb-o4a" style="margin-top: 0.75rem"></p>
+        </div>
+
+        <h4 class="segment-subhead" id="l4-a3">A3 — RISC-V: no <code>push</code> / <code>pop</code> — you adjust <code>sp</code></h4>
+        <p>
+          The ISA does not define a single “push” opcode. You <strong>allocate</strong> by subtracting from
+          <code>sp</code> and <strong>deallocate</strong> by adding the same amount. Values are written to the new block
+          with <code>sd</code> / <code>sw</code> (store doubleword / word) and read back with <code>ld</code> /
+          <code>lw</code>.
+        </p>
+        <pre class="asm-listing"><span class="cmt"># Allocate 32 bytes, keep stack 16-byte aligned (RV64)</span>
+addi sp, sp, -32
+<span class="cmt"># ... body uses slots at offsets from sp ...</span>
+addi sp, sp, 32      <span class="cmt"># must mirror the earlier constant</span></pre>
+        <p>
+          Each <strong><code>addi sp, sp, -N</code></strong> shifts the “top of stack” toward lower addresses by
+          <code>N</code> bytes. Whatever was previously reachable via positive offsets from the old <code>sp</code> is still
+          there in memory — you have simply moved the named anchor <code>sp</code> down so those bytes can be addressed as
+          non-negative offsets from the new value.
+        </p>
+
+        <h4 class="segment-subhead" id="l4-a2">A2 — Red zone and stack alignment awareness</h4>
+        <p>
+          Some ABIs reserve a <strong>red zone</strong> just below SP so leaf callees can spill a few bytes without
+          bumping SP—debuggers and signal handlers must agree on that contract. Call sites also enforce
+          <strong>16-byte stack alignment</strong> before nested calls on many 64-bit platforms; violating alignment shows
+          up as subtle crashes inside library routines, not always in your own instruction.
+        </p>
+      </div>
+
+      <aside class="lecture-outline" aria-labelledby="outline-heading">
+        <h2 id="outline-heading">In this lecture (see <code>lectures.md</code> Lecture 4)</h2>
+        <ol>
+          <li>
+            <a href="#l4-seg-a"><span class="outline-seg">A</span> Stack discipline</a>
+            <ul>
+              <li>
+                <a href="#l4-a1">A1</a> growth / alloc · <a href="#l4-a3">A3</a> <code>addi sp</code> ·
+                <a href="#l4-a2">A2</a> red zone / alignment
+              </li>
+            </ul>
+          </li>
+          <li>
+            <a href="#l4-ref-abi">Reference</a> RV64 ABI · <code>jal</code> / <code>ret</code>
+          </li>
+          <li>
+            <a href="#l4-seg-b"><span class="outline-seg">B</span> Stack frames</a>
+            <ul>
+              <li><a href="#l4-b1">B1</a> frame contents · <a href="#l4-b2">B2</a> prologue / epilogue / FP</li>
+            </ul>
+          </li>
+          <li>
+            <a href="#l4-seg-c"><span class="outline-seg">C</span> Register saving rules</a>
+            <ul>
+              <li><a href="#l4-c1">C1</a> caller vs callee · <a href="#l4-c2">C2</a> return values</li>
+            </ul>
+          </li>
+          <li>
+            <a href="#l4-seg-d"><span class="outline-seg">D</span> Variadic &amp; debugging</a>
+            <ul>
+              <li><a href="#l4-d1">D1</a> variadic ABI · <a href="#l4-d2">D2</a> DWARF / backtraces</li>
+            </ul>
+          </li>
+          <li>
+            <a href="#l4-seg-e"><span class="outline-seg">E</span> Execution walkthroughs</a>
+            <ul>
+              <li><a href="#l4-e1">E1</a> PC / <code>sp</code> / <code>ra</code> · <a href="#l4-e2">E2</a> nested call + temps</li>
+            </ul>
+          </li>
+          <li><a href="#c-myths">Misconceptions</a></li>
+          <li><a href="#c-recap">Recap</a></li>
+        </ol>
+      </aside>
+
+      <section id="c-frame" class="concept-section">
+        <h2 id="l4-seg-b">2. Segment B — Stack frames</h2>
+
+        <h4 class="segment-subhead" id="l4-b1">B1 — Frame contents: return link, saves, locals, outgoing args</h4>
+        <p>
+          A frame typically holds saved callee-saved registers and return-address bookkeeping, spill slots when the
+          register file is full, space for locals that do not fit in regs, and outgoing argument regions for the next
+          call—ordering and padding follow the ABI.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 580 168" role="img" aria-labelledby="o4-fr-title">
+            <title id="o4-fr-title">Conceptual frame slots</title>
+            <rect x="180" y="28" width="220" height="36" rx="6" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="180" y="72" width="220" height="36" rx="6" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="180" y="116" width="220" height="36" rx="6" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <g class="diagram-labels">
+              <text x="168" y="50" text-anchor="end" fill="var(--color-text-muted)" font-size="11">high</text>
+              <text x="168" y="94" text-anchor="end" fill="var(--color-text-muted)" font-size="11">mid</text>
+              <text x="168" y="138" text-anchor="end" fill="var(--color-text-muted)" font-size="11">low</text>
+              <text x="412" y="50" text-anchor="start" fill="var(--color-text)" font-size="11">saved regs / RA</text>
+              <text x="412" y="94" text-anchor="start" fill="var(--color-text)" font-size="11">locals / spill</text>
+              <text x="412" y="138" text-anchor="start" fill="var(--color-text)" font-size="11">outgoing args</text>
+              <text x="290" y="158" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">actual layout varies by ABI and optimization</text>
+            </g>
+          </svg>
+          <figcaption>
+            Annotation columns left/right avoid printing text atop filled rectangles.
+          </figcaption>
+        </figure>
+        <div class="interactive-card" role="region" aria-labelledby="o4-fsz-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="o4-fsz-title">Frame size toy</h3>
+            <span class="interactive-badge">Slider</span>
+          </div>
+          <div class="slider-row">
+            <label for="o4-nreg">Callee-saved regs spilled (each 8 B) <span class="value-pill" id="o4-nreg-out">3</span></label>
+            <input type="range" id="o4-nreg" min="0" max="12" step="1" value="3" />
+          </div>
+          <div class="slider-row">
+            <label for="o4-loc">Local array bytes <span class="value-pill" id="o4-loc-out">64</span></label>
+            <input type="range" id="o4-loc" min="0" max="512" step="16" value="64" />
+          </div>
+          <p class="formula-live" id="o4-fsz-live" aria-live="polite"></p>
+        </div>
+
+        <h4 class="segment-subhead" id="l4-b2">B2 — Prologue, epilogue, optional frame pointer</h4>
+        <p>
+          Prologue allocates the frame and saves what the ABI demands; epilogue reloads callee-saved registers,
+          restores SP, and branches via the saved return address. Compilers sometimes omit a dedicated frame pointer and
+          address locals off SP alone—smaller frames but harder manual inspection; optimized builds may reorder saves for
+          scheduling.
+        </p>
+
+        <h4 class="segment-subhead" id="l4-b3">B3 — RV64 non-leaf function: save <code>ra</code>, call, restore, <code>ret</code></h4>
+        <p>
+          Any routine that executes <code>jal</code> overwrites <code>ra</code> with the address of the instruction
+          <em>after</em> that <code>jal</code>. If you still need the <strong>original</strong> return address (the one
+          that brought you into this function), you must spill <code>ra</code> to the stack <em>before</em> the nested
+          call—otherwise you cannot find your way back to your own caller.
+        </p>
+        <pre class="asm-listing"><span class="cmt"># wrap @ 0x2000 — calls helper, then returns to whoever called wrap</span>
+<span class="cmt"># Frame: 16 B — slot @ sp+8 holds saved ra</span>
+wrap:
+    addi sp, sp, -16
+    sd   ra, 8(sp)           <span class="cmt"># preserve link to wrap's caller</span>
+    jal  ra, helper          <span class="cmt"># ra ← 0x200C; PC ← helper</span>
+    ld   ra, 8(sp)           <span class="cmt"># recover link to wrap's caller</span>
+    addi sp, sp, 16
+    ret                      <span class="cmt"># jalr zero, 0(ra)</span></pre>
+        <p>
+          The table steps one instruction at a time. Addresses are illustrative; only <strong>relative</strong> relationships
+          matter. Assume <code>helper</code> begins at <code>0x3000</code> and returns with <code>ret</code> to
+          <code>0x200C</code>.
+        </p>
+        <table class="exec-trace">
+          <thead>
+            <tr>
+              <th scope="col">Step</th>
+              <th scope="col">Instruction</th>
+              <th scope="col">PC → next</th>
+              <th scope="col"><code>sp</code></th>
+              <th scope="col"><code>ra</code></th>
+              <th scope="col">Notes</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>entry</td>
+              <td>(caller’s <code>jal</code> entered <code>wrap</code>)</td>
+              <td><code>0x2000</code></td>
+              <td><code>0x9000</code></td>
+              <td><code>0x1504</code></td>
+              <td>
+                Caller’s <code>jal</code> placed return PC in <code>ra</code>. Stack aligned; slot at
+                <code>0x9008</code> unused yet.
+              </td>
+            </tr>
+            <tr>
+              <td>1</td>
+              <td><code>addi sp, sp, -16</code></td>
+              <td><code>0x2004</code></td>
+              <td><code>0x8FF0</code></td>
+              <td><code>0x1504</code></td>
+              <td>Allocate 16 bytes; frame occupies <code>0x8FF0</code>..<code>0x8FFF</code>.</td>
+            </tr>
+            <tr>
+              <td>2</td>
+              <td><code>sd ra, 8(sp)</code></td>
+              <td><code>0x2008</code></td>
+              <td><code>0x8FF0</code></td>
+              <td><code>0x1504</code></td>
+              <td>
+                Memory <code>[0x8FF8] ← 0x1504</code>. Still need this value after <code>helper</code> returns.
+              </td>
+            </tr>
+            <tr>
+              <td>3</td>
+              <td><code>jal ra, helper</code></td>
+              <td><code>0x3000</code> (in <code>helper</code>)</td>
+              <td><code>0x8FF0</code></td>
+              <td><code>0x200C</code></td>
+              <td>
+                <code>ra ← 0x200C</code> (address of <code>ld</code>); PC jumps to <code>helper</code>. Saved slot still
+                holds <code>0x1504</code>.
+              </td>
+            </tr>
+            <tr>
+              <td>…</td>
+              <td>(inside <code>helper</code>)</td>
+              <td>…</td>
+              <td>…</td>
+              <td>…</td>
+              <td>
+                <code>helper</code> may use any caller-saved registers; it must preserve callee-saved regs it touches.
+                Eventually <code>ret</code> uses <code>helper</code>’s own saved <code>ra</code> if non-leaf, else current
+                <code>ra</code> from its caller’s <code>jal</code>.
+              </td>
+            </tr>
+            <tr>
+              <td>4</td>
+              <td><code>ld ra, 8(sp)</code></td>
+              <td><code>0x2010</code></td>
+              <td><code>0x8FF0</code></td>
+              <td><code>0x1504</code></td>
+              <td>
+                Back from <code>helper</code> at <code>0x200C</code>; reload restores link to <code>wrap</code>’s caller.
+              </td>
+            </tr>
+            <tr>
+              <td>5</td>
+              <td><code>addi sp, sp, 16</code></td>
+              <td><code>0x2014</code></td>
+              <td><code>0x9000</code></td>
+              <td><code>0x1504</code></td>
+              <td>Deallocate frame; stack matches entry.</td>
+            </tr>
+            <tr>
+              <td>6</td>
+              <td><code>ret</code></td>
+              <td><code>0x1504</code> (caller)</td>
+              <td><code>0x9000</code></td>
+              <td>(caller-defined)</td>
+              <td><code>PC ← ra</code>; control returns to whoever invoked <code>wrap</code>.</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="c-regs" class="concept-section">
+        <h2 id="l4-seg-c">3. Segment C — Caller-saved vs callee-saved</h2>
+
+        <h4 class="segment-subhead" id="l4-c1">C1 — Who preserves which registers across a call</h4>
+        <p>
+          If a callee clobbers callee-saved registers, it must spill them in the prologue and reload in the epilogue.
+          Caller-saved registers can be destroyed by any call—your value survives only if <em>you</em> spill it before the
+          call or avoid those registers across the boundary.
+        </p>
+        <p>
+          On RV64 ELF psABI: <strong><code>t0</code>–<code>t6</code></strong> and <strong><code>a0</code>–<code>a7</code></strong>
+          are caller-saved—treat every <code>jal</code> as permission for the callee (and any callee it calls) to trash them.
+          <strong><code>s0</code>–<code>s11</code></strong> are callee-saved: if your function uses one, it must leave it restored
+          before <code>ret</code>. The link register <strong><code>ra</code></strong> follows the same logic as caller-saved
+          from the caller’s perspective when <em>you</em> issue another <code>jal</code>: save it first or lose your way home.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 114" role="img" aria-labelledby="o4-rs-title">
+            <title id="o4-rs-title">Two register pools across a call</title>
+            <rect x="48" y="36" width="240" height="52" rx="10" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="332" y="36" width="240" height="52" rx="10" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <g class="diagram-labels">
+              <text x="168" y="66" text-anchor="middle" fill="var(--color-text)" font-size="13">Caller-saved</text>
+              <text x="452" y="66" text-anchor="middle" fill="var(--color-text)" font-size="13">Callee-saved</text>
+              <text x="310" y="100" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">ABI tables list which physical registers belong to each pool</text>
+            </g>
+          </svg>
+          <figcaption>
+            Different ISAs use different names—always open the ABI document for your platform.
+          </figcaption>
+        </figure>
+        <div class="checkpoint" role="region" aria-label="Checkpoint callee">
+          <h3>Checkpoint — callee-saved scratch</h3>
+          <p>A callee uses a callee-saved register as temporary scratch without saving/restoring. On return:</p>
+          <div class="btn-group">
+            <button class="btn" type="button" data-check="o4b" data-choice="wrong">Value may differ randomly—undefined</button>
+            <button class="btn btn-primary" type="button" data-check="o4b" data-choice="right">Violates ABI—caller expects original value</button>
+            <button class="btn" type="button" data-check="o4b" data-choice="wrong">Always fine if small function</button>
+          </div>
+          <p class="feedback info visible" id="fb-o4b" style="margin-top: 0.75rem"></p>
+        </div>
+
+        <h4 class="segment-subhead" id="l4-c2">C2 — Return registers and memory returns</h4>
+        <p>
+          Small scalar returns use ABI-designated registers (often two slots for 128-bit aggregates). Large structs may be
+          returned via a hidden caller-allocated buffer whose pointer arrives as an extra argument—the callee writes through
+          it; rules differ by ABI and language.
+        </p>
+
+        <div class="checkpoint" role="region" aria-label="Checkpoint return">
+          <h3>Checkpoint — return value</h3>
+          <p>Scalar integer returns usually pass through:</p>
+          <div class="btn-group">
+            <button class="btn btn-primary" type="button" data-check="o4c" data-choice="right">ABI-designated return registers (e.g., a0/a1 class)</button>
+            <button class="btn" type="button" data-check="o4c" data-choice="wrong">Always the stack slot at SP+0</button>
+            <button class="btn" type="button" data-check="o4c" data-choice="wrong">Floating-point stack top only</button>
+          </div>
+          <p class="feedback info visible" id="fb-o4c" style="margin-top: 0.75rem"></p>
+        </div>
+      </section>
+
+      <section id="c-var" class="concept-section">
+        <h2 id="l4-seg-d">4. Segment D — Variadic functions and debugging artifacts</h2>
+
+        <h4 class="segment-subhead" id="l4-d1">D1 — Variadic calling conventions and format-string hazards</h4>
+        <p>
+          Functions like <code>printf</code> follow additional rules: some arguments stay in registers, overflow slots sit
+          on the stack in a defined order, and the callee finds variadic arguments only if the fixed parameters were
+          declared correctly—wrong types in format strings read misaligned garbage from argument memory.
+        </p>
+        <div class="interactive-card" role="region" aria-labelledby="o4-var-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="o4-var-title">Variadic pitfall</h3>
+            <span class="interactive-badge">Self-check</span>
+          </div>
+          <p style="margin-top: 0">Using wrong format specifier types leads to:</p>
+          <div class="btn-group">
+            <button type="button" class="btn" id="o4-var-w">Deterministic zero fill</button>
+            <button type="button" class="btn btn-primary" id="o4-var-r">Undefined behavior / stack misread</button>
+          </div>
+          <p class="interactive-hint" id="o4-var-fb"></p>
+        </div>
+
+        <h4 class="segment-subhead" id="l4-d2">D2 — DWARF, symbols, optimizer impact on backtraces</h4>
+        <p>
+          <code>backtrace</code> walks saved frame pointers and return addresses; optimized code may omit a stable frame
+          pointer, inline callees, or reorder saves—source correlation relies on DWARF unwind info and debug symbols, not the
+          naïve “walk FP chain” mental model.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 100" role="img" aria-labelledby="o4-db-title">
+            <title id="o4-db-title">Source to PC mapping</title>
+            <rect x="40" y="32" width="140" height="44" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="300" y="32" width="200" height="44" rx="8" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <defs>
+              <marker id="o4mk" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <polygon points="0 0, 8 4, 0 8" fill="var(--lecture-accent)" />
+              </marker>
+            </defs>
+            <line x1="182" y1="54" x2="296" y2="54" stroke="var(--lecture-accent)" stroke-width="2" marker-end="url(#o4mk)" />
+            <g class="diagram-labels">
+              <text x="110" y="58" text-anchor="middle" fill="var(--color-text)" font-size="12">Source line</text>
+              <text x="400" y="58" text-anchor="middle" fill="var(--color-text)" font-size="12">PC + debug info</text>
+              <text x="270" y="88" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">DWARF records ranges for optimized code</text>
+            </g>
+          </svg>
+          <figcaption>
+            Single-stepping assembly shows instruction scheduling effects invisible in source.
+          </figcaption>
+        </figure>
+      </section>
+
+      <section id="l4-seg-e" class="concept-section">
+        <h2 id="l4-seg-e-heading">5. Segment E — Execution walkthroughs (PC, stack, links)</h2>
+
+        <h4 class="segment-subhead" id="l4-e1">E1 — Single <code>jal</code> / <code>ret</code> pair in slow motion</h4>
+        <p>
+          Execution is always: <strong>fetch</strong> at PC, <strong>execute</strong> (possibly updating registers and
+          memory), then <strong>advance PC</strong> unless the instruction redirected it (<code>jal</code>, branch,
+          <code>jalr</code>). For control transfer, memorize: <code>jal</code> records where you would have gone next;
+          <code>ret</code> jumps to the address currently in <code>ra</code>.
+        </p>
+        <pre class="asm-listing"><span class="cmt"># main @ 0x1000 — calls leaf foo @ 0x4000</span>
+main:
+    li   a0, 7               <span class="cmt"># first argument (not focus)</span>
+    jal  ra, foo             <span class="cmt"># ra ← 0x1008; PC ← foo</span>
+    mv   s1, a0              <span class="cmt"># use return value (example)</span>
+    …</pre>
+        <table class="exec-trace">
+          <thead>
+            <tr>
+              <th scope="col">Step</th>
+              <th scope="col">At PC</th>
+              <th scope="col">Instruction</th>
+              <th scope="col"><code>ra</code> after</th>
+              <th scope="col">Effect</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>1</td>
+              <td><code>0x1000</code></td>
+              <td><code>li a0, 7</code></td>
+              <td>(unchanged)</td>
+              <td>Ordinary arithmetic; PC ← <code>0x1004</code>.</td>
+            </tr>
+            <tr>
+              <td>2</td>
+              <td><code>0x1004</code></td>
+              <td><code>jal ra, foo</code></td>
+              <td><code>0x1008</code></td>
+              <td>
+                Writes link (next insn address) into <code>ra</code>; PC ← <code>0x4000</code>. No stack activity required
+                for this toy call.
+              </td>
+            </tr>
+            <tr>
+              <td>3</td>
+              <td><code>0x4000</code></td>
+              <td>(inside <code>foo</code>)</td>
+              <td><code>0x1008</code></td>
+              <td>
+                Leaf routine computes with caller-saved regs; puts scalar result in <code>a0</code>; ends with
+                <code>ret</code>.
+              </td>
+            </tr>
+            <tr>
+              <td>4</td>
+              <td><code>0x4008</code></td>
+              <td><code>ret</code> (<code>jalr zero, 0(ra)</code>)</td>
+              <td>(preserved)</td>
+              <td>
+                PC ← <code>ra</code> (<code>0x1008</code>). Note: if <code>foo</code> had called another function without
+                saving <code>ra</code>, this return would be wrong—that is the non-leaf story in B3.
+              </td>
+            </tr>
+            <tr>
+              <td>5</td>
+              <td><code>0x1008</code></td>
+              <td><code>mv s1, a0</code></td>
+              <td>…</td>
+              <td>Caller resumes with return value in <code>a0</code>.</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <h4 class="segment-subhead" id="l4-e2">E2 — Caller-saved temp across a nested <code>jal</code></h4>
+        <p>
+          Suppose <code>outer</code> computes a sum in <code>t0</code>, then calls <code>inner</code> for side effects. The
+          ABI does <strong>not</strong> promise <code>t0</code> survives <code>inner</code>—you must spill it to the stack
+          (or move it into an unused callee-saved register after saving that register in your prologue).
+        </p>
+        <pre class="asm-listing"><span class="cmt"># outer — keep t0 alive across jal inner</span>
+outer:
+    addi sp, sp, -16
+    sd   ra, 8(sp)
+    li   t0, 42              <span class="cmt"># value we still need after inner</span>
+    sd   t0, 0(sp)           <span class="cmt"># spill caller-saved temp before call</span>
+    jal  ra, inner
+    ld   t0, 0(sp)           <span class="cmt"># reload — inner may have reused t0 freely</span>
+    ld   ra, 8(sp)
+    addi sp, sp, 16
+    ret</pre>
+        <p>
+          Without <code>sd t0, 0(sp)</code> / <code>ld t0, 0(sp)</code>, the value in <code>t0</code> after
+          <code>inner</code> returns is <strong>not</strong> defined by the ABI—the compiler emits the spill because
+          <code>t0</code> is in the caller-saved set. The same pattern applies to argument registers
+          <code>a0</code>–<code>a7</code> if you still need an earlier argument value after calling another function that
+          takes arguments.
+        </p>
+      </section>
+
+      <section id="c-myths" class="concept-section">
+        <h2>6. Misconceptions</h2>
+        <div class="misconception-box" style="margin-top: 0">
+          <h3>“Stack frame == local variables.”</h3>
+          <p>Register allocation may keep locals in registers; frames also hold spills and outgoing args.</p>
+        </div>
+        <div class="misconception-box">
+          <h3>“All ABIs match across OSes on the same ISA.”</h3>
+          <p>Even with one ISA, ABIs diverge by OS and ABI revision (e.g. embedded bare-metal vs Unix ELF
+            psABI on RISC-V)—always match compiler, linker, and runtime to the target contract.</p>
+        </div>
+      </section>
+
+      <section id="c-recap" class="lecture-recap">
+        <h2>7. Recap</h2>
+        <ul>
+          <li>Descending stack: allocate by subtracting <code>sp</code>; no hardware push/pop.</li>
+          <li>Frames bundle saved <code>ra</code>, callee-saved regs, locals, outgoing args per ABI.</li>
+          <li>
+            <code>jal</code> writes PC+4 into <code>rd</code> (usually <code>ra</code>); non-leaf routines save
+            <code>ra</code> before another <code>jal</code>.
+          </li>
+          <li>
+            Caller-saved (<code>t*</code>, <code>a*</code>) vs callee-saved (<code>s*</code>) — spill or avoid across calls.
+          </li>
+          <li>Variadic calls and optimized binaries need stack layout + DWARF to debug.</li>
+          <li>Walk listings instruction-by-instruction: PC, <code>sp</code>, <code>ra</code>, memory slots.</li>
+        </ul>
+        <p style="margin: 1rem 0 0; font-size: 0.9rem; color: var(--color-text-muted)">
+          Next: <a href="lecture-05.html">Lecture 5</a> — datapath and control.
+        </p>
+      </section>
+
+      <nav class="lecture-pager" aria-label="Lecture navigation bottom">
+        <a href="lecture-03.html">← Lecture 3</a>
+        <span class="muted">Lecture 4</span>
+        <a href="lecture-05.html">Lecture 5 →</a>
+      </nav>
+
+      <footer class="lecture-footer">
+        <p>
+          <a href="../../../curriculum/courses/CSE-090/syllabus.md">CSE-090 syllabus</a>
+          ·
+          <a href="index.html">All web lectures</a>
+        </p>
+      </footer>
+    </main>
+
+    <script>
+      (function () {
+        function wireCheckpoint(id, ok, bad) {
+          var fb = document.getElementById("fb-" + id);
+          if (!fb) return;
+          document.querySelectorAll('[data-check="' + id + '"]').forEach(function (b) {
+            b.addEventListener("click", function () {
+              var good = b.getAttribute("data-choice") === "right";
+              fb.className = "feedback " + (good ? "success" : "info") + " visible";
+              fb.textContent = good ? ok : bad;
+            });
+          });
+        }
+        wireCheckpoint("o4a", "Yes—grow toward low addresses ⇒ subtract to allocate.", "Re-read stack direction.");
+        wireCheckpoint(
+          "o4b",
+          "Correct—callee must preserve callee-saved registers it touches.",
+          "Callee-saved means restore before return."
+        );
+        wireCheckpoint(
+          "o4c",
+          "Right—ABI designates return-value registers (and memory for large structs).",
+          "Integer returns use architected return registers, not arbitrary stack slots."
+        );
+
+        var nr = document.getElementById("o4-nreg");
+        var loc = document.getElementById("o4-loc");
+        var out = document.getElementById("o4-fsz-live");
+        function updF() {
+          var n = parseInt(nr.value, 10);
+          var l = parseInt(loc.value, 10);
+          document.getElementById("o4-nreg-out").textContent = String(n);
+          document.getElementById("o4-loc-out").textContent = String(l);
+          var bytes = n * 8 + l;
+          out.textContent =
+            "Order-of-magnitude frame contribution from modeled spills + locals ≈ " +
+            bytes +
+            " bytes (ignores alignment padding and outgoing arg area).";
+        }
+        ["input", "change"].forEach(function (ev) {
+          nr.addEventListener(ev, updF);
+          loc.addEventListener(ev, updF);
+        });
+        updF();
+
+        document.getElementById("o4-var-r").addEventListener("click", function () {
+          var fb = document.getElementById("o4-var-fb");
+          fb.textContent = "Format string drives how stack slots are interpreted—type mismatches read garbage.";
+          fb.style.color = "var(--color-success)";
+        });
+        document.getElementById("o4-var-w").addEventListener("click", function () {
+          var fb = document.getElementById("o4-var-fb");
+          fb.textContent = "Undefined behavior—could crash or leak data.";
+          fb.style.color = "var(--color-warning)";
+        });
+      })();
+    </script>
+  </body>
+</html>

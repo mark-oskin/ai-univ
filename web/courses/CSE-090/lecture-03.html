@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CSE-090 · Lecture 3 · Assembly essentials</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700&family=JetBrains+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../../styles/course-lecture.css" />
+    <style>
+      :root {
+        --lecture-accent: #fbbf24;
+      }
+    </style>
+  </head>
+  <body>
+    <a class="lecture-skip" href="#main">Skip to lesson content</a>
+
+    <header class="lecture-header">
+      <div class="lecture-header-inner">
+        <nav class="lecture-breadcrumb" aria-label="Breadcrumb">
+          <a href="../../../curriculum/course-catalog.md">Curriculum</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-090/syllabus.md">CSE-090</a>
+          · Lecture 3
+        </nav>
+        <div class="lecture-title-block">
+          <h1>Lecture 3 — Assembly essentials</h1>
+          <p class="lecture-meta">Computer Organization &amp; Assembly · Online · Interactive</p>
+        </div>
+      </div>
+    </header>
+
+    <main id="main" class="lecture-main">
+      <nav class="lecture-pager" aria-label="Lecture navigation">
+        <a href="lecture-02.html">← Lecture 2</a>
+        <span class="muted">CSE-090 · L3 / 10</span>
+        <a href="lecture-04.html">Lecture 4 →</a>
+      </nav>
+
+                                                                  <section class="lecture-spine" aria-labelledby="lecture-spine-3">
+        <h2 id="lecture-spine-3">Lecture spine</h2>
+        <p class="lecture-spine-source">
+          Mirrors the expanded outline in
+          <a href="../../../curriculum/courses/CSE-090/lectures.md"><code>CSE-090/lectures.md</code></a>
+          (<strong>Lecture 3</strong> — Assembly essentials).
+        </p>
+        <p class="lecture-builds-on">
+          <strong>Builds on:</strong> L2 (bit patterns, extend/narrow); L1 (ISA vs ABI preview). <em>Introduce if missing:</em> register vs memory operands.
+        </p>
+        <h3 class="teachable-lines-heading">Teachable lines (9)</h3>
+        <ol class="teachable-lines">
+          <li>Name <strong>x0–x31</strong> plus ABI roles (<strong>x0</strong> wired zero, <strong>ra</strong> return link, <strong>sp</strong>, <strong>a0–a7</strong> args, <strong>s0–s11</strong> callee-saved); connect register pressure to spills (preview).</li>
+          <li>Contrast <strong>load/store ISAs</strong> (RISC-V: memory only via load/store ops) vs CISC-style memory operands.</li>
+          <li>Build <strong>effective addresses</strong> RISC-V-style: loads/stores use <strong>rs1 + 12-bit imm</strong>; arrays often need <strong>slli/add</strong> then load (no fused x86-style EA in one insn).</li>
+          <li>Explain <strong>PC-relative</strong> branches (BEQ/BNE/…) and <strong>auipc + jalr</strong> patterns for PIC / far calls.</li>
+          <li>State <strong>12-bit immediate</strong> limits and <strong>lui / auipc + addi</strong> sequences for large constants.</li>
+          <li>Tie <strong>compare + branch</strong> RISC-V-style: branches compare two registers (or vs <strong>x0</strong>); wider compares use <strong>slt/sltu</strong> then branch—no implicit flags register.</li>
+          <li>Point forward: branch latency motivates prediction (L6).</li>
+          <li>Position <strong>calls</strong>: <strong>jal/jalr</strong>, arguments in <strong>a0–a7</strong>, link in <strong>ra</strong> unless overridden.</li>
+          <li>Motivate <strong>alignment</strong> and struct padding as ISA/ABI-facing performance issues.</li>
+        </ol>
+      </section>
+
+      <p class="lead-in">
+        Assembly exposes what compilers hide: explicit <strong>registers</strong>, <strong>memory
+        addresses</strong>, and <strong>control-transfer</strong> instructions. We cover operand shapes,
+        addressing modes, structured control flow, and the machine-level story of calls—finished in Lecture 4
+        with stack frames.
+      </p>
+
+      <div class="grounding-box lecture-segment-map">
+        <h3>How this lecture is structured</h3>
+        <p style="margin: 0">
+          Sub-topics are enumerated first in
+          <a href="../../../curriculum/courses/CSE-090/lectures.md"><code>lectures.md</code> → Lecture 3</a>.
+          Segments <strong>A–E</strong> below match that blueprint (registers → addressing → control flow → calls
+          preview → alignment).
+        </p>
+      </div>
+
+      <div id="c-warmup" class="lecture-warmup">
+        <h2>Start here — registers and operands</h2>
+        <div class="grounding-box">
+          <h3>Vocabulary</h3>
+          <p style="margin: 0">
+            <strong>RISC-V</strong> names thirty-one general-purpose integer registers <code>x1</code>–<code>x31</code>
+            plus hard-wired <code>x0</code> (always zero). ABI aliases matter when reading listings:
+            <code>ra</code> (<code>x1</code>), <code>sp</code> (<code>x2</code>), argument registers <code>a0</code>–<code>a7</code>,
+            callee-saved <code>s0</code>–<code>s11</code>, temporaries <code>t0</code>–<code>t6</code>, etc.
+            Special roles (<strong>PC</strong>, privilege CSRs) sit outside the integer rename set you spill from.
+          </p>
+        </div>
+
+        <h3 id="l3-seg-a">Segment A — Registers and operands</h3>
+
+        <h4 class="segment-subhead" id="l3-a1">A1 — GPRs vs special-purpose registers</h4>
+        <p>
+          General-purpose registers are the renameable scratch storage the ISA names for arithmetic and addresses. When
+          live values exceed register count, the compiler <strong>spills</strong> to memory—later loads/stores—that
+          pressure shows up as extra instructions and memory traffic.
+          On RISC-V, <code>jal</code>/<code>jalr</code> deposit the return link in <code>ra</code> unless another
+          destination is chosen; <code>sp</code> anchors stack frames. Those roles are fixed by ISA + ABI—not arbitrary scratch.
+        </p>
+
+        <h4 class="segment-subhead" id="l3-a2">A2 — Load/store architectures vs memory operands</h4>
+        <p>
+          In classic RISC style, only load/store touch memory; ALU ops read and write registers. Some CISC designs allow
+          one memory operand per ALU instruction—that shortens instruction count but complicates pipelines. Recognizing
+          which style you are reading drives how you scan assembly listings.
+        </p>
+
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 154" role="img" aria-labelledby="o3-rf-title">
+            <title id="o3-rf-title">Register file and execution paths</title>
+            <rect x="220" y="36" width="200" height="72" rx="10" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <rect x="44" y="44" width="112" height="52" rx="8" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="464" y="44" width="112" height="52" rx="8" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <line x1="156" y1="70" x2="218" y2="62" stroke="var(--color-border)" stroke-width="2" />
+            <line x1="422" y1="62" x2="462" y2="70" stroke="var(--color-border)" stroke-width="2" />
+            <line x1="320" y1="108" x2="320" y2="130" stroke="var(--color-text-muted)" stroke-dasharray="4 3" stroke-width="1.5" />
+            <g class="diagram-labels">
+              <text x="320" y="68" text-anchor="middle" fill="var(--color-text)" font-size="13">GPR file</text>
+              <text x="100" y="74" text-anchor="middle" fill="var(--color-text)" font-size="11">ALU path</text>
+              <text x="520" y="74" text-anchor="middle" fill="var(--color-text)" font-size="11">Load / store</text>
+              <text x="320" y="146" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">memory traffic only when loads/stores execute</text>
+              <text x="320" y="24" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">typical load/store ISA data movement</text>
+            </g>
+          </svg>
+          <figcaption>
+            Arithmetic consumes register operands; memory operands require explicit loads/stores in RISC-style
+            ISAs (CISC may fold memory into some ALU ops).
+          </figcaption>
+        </figure>
+
+        <div class="checkpoint" role="region" aria-label="Checkpoint ls">
+          <h3>Checkpoint — load/store design</h3>
+          <p>In RISC-V (like other load/store RISC designs), integer arithmetic instructions:</p>
+          <div class="btn-group">
+            <button class="btn btn-primary" type="button" data-check="o3a" data-choice="right">Take register sources only; memory via load/store</button>
+            <button class="btn" type="button" data-check="o3a" data-choice="wrong">Always embed 64-bit absolute addresses</button>
+            <button class="btn" type="button" data-check="o3a" data-choice="wrong">Never use immediates</button>
+          </div>
+          <p class="feedback info visible" id="fb-o3a" style="margin-top: 0.75rem"></p>
+        </div>
+      </div>
+
+      <aside class="lecture-outline" aria-labelledby="outline-heading">
+        <h2 id="outline-heading">In this lecture (see <code>lectures.md</code> Lecture 3)</h2>
+        <ol>
+          <li>
+            <a href="#l3-seg-a"><span class="outline-seg">A</span> Registers and operands</a>
+            <ul>
+              <li><a href="#l3-a1">A1</a> GPR pressure · <a href="#l3-a2">A2</a> load/store vs CISC memory ops</li>
+            </ul>
+          </li>
+          <li>
+            <a href="#l3-seg-b"><span class="outline-seg">B</span> Addressing modes</a>
+            <ul>
+              <li>
+                <a href="#l3-b1">B1</a> EA formula · <a href="#l3-b2">B2</a> PC-relative ·
+                <a href="#l3-b3">B3</a> immediates
+              </li>
+            </ul>
+          </li>
+          <li>
+            <a href="#l3-seg-c"><span class="outline-seg">C</span> Control flow</a>
+            <ul>
+              <li><a href="#l3-c1">C1</a> branches vs flags · <a href="#l3-c2">C2</a> blocks &amp; loops · <a href="#l3-c3">C3</a> prediction hook</li>
+            </ul>
+          </li>
+          <li>
+            <a href="#l3-seg-d"><span class="outline-seg">D</span> Calls (preview)</a>
+            <ul>
+              <li><a href="#l3-d1">D1</a> ABI / return address</li>
+            </ul>
+          </li>
+          <li>
+            <a href="#l3-seg-e"><span class="outline-seg">E</span> Alignment</a>
+            <ul>
+              <li><a href="#l3-e1">E1</a> aligned access · struct padding</li>
+            </ul>
+          </li>
+          <li><a href="#l3-worked">Worked loop trace</a></li>
+          <li><a href="#c-myths">Misconceptions</a></li>
+          <li><a href="#c-recap">Recap</a></li>
+        </ol>
+      </aside>
+
+      <section id="c-addr" class="concept-section">
+        <h2 id="l3-seg-b">2. Segment B — Addressing modes</h2>
+
+        <h4 class="segment-subhead" id="l3-b1">B1 — Effective addresses: <code>rs1 + imm₁₂</code> (and explicit ALU setup)</h4>
+        <p>
+          RISC-V loads and stores encode exactly one base register and a <strong>12-bit signed immediate</strong>
+          (<code>lw rd, imm(rs1)</code>). There is <strong>no</strong> single instruction that fuses
+          “base + index×scale + displacement” the way some CISC ISAs do—addressing an element of <code>int32_t a[]</code>
+          typically uses shifts/adds (<code>slli</code>/<code>add</code>) to form an address in a register, then a load with
+          zero or small offset. Globals and stack slots often compile to “base register + offset” within that 12-bit range.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 156" role="img" aria-labelledby="o3-am-title">
+            <title id="o3-am-title">Building an effective address</title>
+            <defs>
+              <marker id="o3mk" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <polygon points="0 0, 8 4, 0 8" fill="var(--lecture-accent)" />
+              </marker>
+            </defs>
+            <rect x="36" y="52" width="112" height="44" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="172" y="52" width="112" height="44" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="308" y="52" width="112" height="44" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <line x1="150" y1="74" x2="168" y2="74" stroke="var(--lecture-accent)" stroke-width="2" marker-end="url(#o3mk)" />
+            <line x1="286" y1="74" x2="304" y2="74" stroke="var(--lecture-accent)" stroke-width="2" marker-end="url(#o3mk)" />
+            <rect x="460" y="44" width="164" height="60" rx="10" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <line x1="422" y1="74" x2="456" y2="74" stroke="var(--lecture-accent)" stroke-width="2" marker-end="url(#o3mk)" />
+            <g class="diagram-labels">
+              <text x="92" y="78" text-anchor="middle" fill="var(--color-text)" font-size="11">Base reg</text>
+              <text x="228" y="78" text-anchor="middle" fill="var(--color-text)" font-size="11">ALU idx×width</text>
+              <text x="364" y="78" text-anchor="middle" fill="var(--color-text)" font-size="11">imm₁₂</text>
+              <text x="542" y="78" text-anchor="middle" fill="var(--color-text)" font-size="12">EA → memory</text>
+              <text x="320" y="36" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">instruction encodes which pieces exist</text>
+              <text x="320" y="134" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">RISC-V composes complex EAs with explicit adds; loads/stores pack rs1 + imm₁₂</text>
+            </g>
+          </svg>
+          <figcaption>
+            Labels sit below the pipeline of addends so connectors never cross text.
+          </figcaption>
+        </figure>
+
+        <h4 class="segment-subhead" id="l3-b2">B2 — PC-relative branches and position-independent code</h4>
+        <p>
+          Branch targets are often encoded as <strong>PC + small signed offset</strong>, keeping jump displacements compact
+          and letting shared libraries load at varying base addresses without rewriting every absolute address in the code
+          stream (details vary by ABI—here we only need the intuition).
+        </p>
+
+        <div class="interactive-card" role="region" aria-labelledby="o3-mode-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="o3-mode-title">Match the addressing phrase</h3>
+            <span class="interactive-badge">Quiz</span>
+          </div>
+          <p id="o3-mode-q" style="margin-top: 0"></p>
+          <div class="btn-group">
+            <button type="button" class="btn" data-mode="pcrel">PC-relative branch</button>
+            <button type="button" class="btn" data-mode="disp">Base + displacement</button>
+            <button type="button" class="btn" data-mode="reg">Register indirect only</button>
+          </div>
+          <p class="interactive-hint" id="o3-mode-fb" aria-live="polite"></p>
+          <button type="button" class="btn" id="o3-mode-next" style="margin-top: 0.5rem">Next phrase</button>
+        </div>
+
+        <h4 class="segment-subhead" id="l3-b3">B3 — Immediate size limits and large constants</h4>
+        <p>
+          Every instruction sits in a fixed-width word; opcode and register fields leave only so many bits for literals.
+          Materializing a large constant usually takes multiple instructions—on RISC-V think <code>lui</code> +
+          <code>addi</code> (and <code>auipc</code> + <code>addi</code> for PC-relative addresses). Assemblers emit the
+          expansion; the encoding cost is still real.
+        </p>
+
+        <div class="checkpoint" role="region" aria-label="Checkpoint immediate">
+          <h3>Checkpoint — immediates</h3>
+          <p>Immediate operands are limited in width because:</p>
+          <div class="btn-group">
+            <button class="btn btn-primary" type="button" data-check="o3b" data-choice="right">Instruction word has finite bits for opcode + operands</button>
+            <button class="btn" type="button" data-check="o3b" data-choice="wrong">DRAM cannot store constants</button>
+            <button class="btn" type="button" data-check="o3b" data-choice="wrong">The OS forbids literals</button>
+          </div>
+          <p class="feedback info visible" id="fb-o3b" style="margin-top: 0.75rem"></p>
+        </div>
+      </section>
+
+      <section id="c-cf" class="concept-section">
+        <h2 id="l3-seg-c">3. Segment C — Control flow</h2>
+
+        <h4 class="segment-subhead" id="l3-c1">C1 — Compare and conditional branches (no flags register)</h4>
+        <p>
+          RISC-V branches compare <strong>two registers</strong> (<code>beq</code>, <code>bne</code>, <code>blt</code>,
+          …) or compare against zero after you move a value into place. There is no implicit “flags” word updated by every
+          arithmetic op—when you need a three-way compare, you typically compute a predicate with <code>slt</code> /
+          <code>sltu</code> into a register, then branch on that register vs <code>x0</code>. Unconditional control uses
+          <code>jal</code>/<code>jalr</code> and raw address arithmetic (<code>auipc</code>) when linking far targets.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 156" role="img" aria-labelledby="o3-cf-title">
+            <title id="o3-cf-title">If-else control flow</title>
+            <rect x="192" y="28" width="96" height="36" rx="6" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <polygon points="240,84 272,116 208,116" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="96" y="112" width="88" height="32" rx="6" fill="var(--color-surface-raised)" stroke="var(--color-border)" stroke-width="1.2" />
+            <rect x="296" y="112" width="88" height="32" rx="6" fill="var(--color-surface-raised)" stroke="var(--color-border)" stroke-width="1.2" />
+            <line x1="240" y1="64" x2="240" y2="84" stroke="var(--color-text-muted)" stroke-width="1.5" />
+            <line x1="240" y1="116" x2="140" y2="116" stroke="var(--color-text-muted)" stroke-width="1.5" />
+            <line x1="240" y1="116" x2="340" y2="116" stroke="var(--color-text-muted)" stroke-width="1.5" />
+            <g class="diagram-labels">
+              <text x="240" y="50" text-anchor="middle" fill="var(--color-text)" font-size="11">test</text>
+              <text x="240" y="108" text-anchor="middle" fill="var(--color-text)" font-size="11">br</text>
+              <text x="140" y="132" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">then</text>
+              <text x="340" y="132" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">else</text>
+              <text x="380" y="56" fill="var(--color-text-muted)" font-size="10">PC moves to one target</text>
+              <text x="240" y="148" text-anchor="middle" fill="var(--color-text-muted)" font-size="9">merge point follows (not drawn)</text>
+            </g>
+          </svg>
+          <figcaption>
+            Branch prediction (later courses) exists because fetch must guess before the comparison resolves.
+          </figcaption>
+        </figure>
+
+        <h4 class="segment-subhead" id="l3-c2">C2 — Basic blocks, backward branches, jump tables</h4>
+        <p>
+          A <strong>basic block</strong> is a straight-line sequence with one entry and one exit; control-flow edges
+          connect blocks at branches. Loops typically appear as <strong>backward</strong> branches to an earlier address.
+          Multiway <code>switch</code> often lowers to dense jump tables when cases are small integers—same ISA
+          mechanisms, different compiler strategy.
+        </p>
+
+        <h4 class="segment-subhead" id="l3-c3">C3 — Why branch resolution latency matters (forward to Lecture 6)</h4>
+        <p>
+          The front end may fetch past a branch before the comparison result is known. Wrong guesses waste work (flush /
+          bubble); deep pipelines amplify that cost. Lecture 6 returns to this as <strong>control hazards</strong>; for
+          now, treat “branchy inner loop” as a CPI hint, not a free opcode.
+        </p>
+
+        <div class="checkpoint" role="region" aria-label="Checkpoint branch">
+          <h3>Checkpoint — branch resolution</h3>
+          <p>A RISC-V conditional branch packages:</p>
+          <div class="btn-group">
+            <button class="btn" type="button" data-check="o3c" data-choice="wrong">A floating-point divide in the same packet</button>
+            <button class="btn btn-primary" type="button" data-check="o3c" data-choice="right">Two source registers (or compare-vs-zero pattern) + PC-relative offset</button>
+            <button class="btn" type="button" data-check="o3c" data-choice="wrong">Implicit reads from a hardware flags register updated by the previous ALU op</button>
+          </div>
+          <p class="feedback info visible" id="fb-o3c" style="margin-top: 0.75rem"></p>
+        </div>
+      </section>
+
+      <section id="c-call" class="concept-section">
+        <h2 id="l3-seg-d">4. Segment D — Procedure calls (preview)</h2>
+
+        <h4 class="segment-subhead" id="l3-d1">D1 — ABI points to Lecture 4; call saves the return address</h4>
+        <p>
+          Calls place arguments per ABI (which registers vs stack slots), execute a <em>call</em>-class instruction that
+          records where to resume, then land in callee prologue. Lecture 4 spells out frames, callee-saved registers, and
+          variadic corners; at assembly level you should recognize argument setup, the transfer of control, and entry
+          bookkeeping even before you memorize the exact RISC-V ELF psABI tables for your OS.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 108" role="img" aria-labelledby="o3-call-title">
+            <title id="o3-call-title">Call transfers control</title>
+            <defs>
+              <marker id="o3c" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <polygon points="0 0, 8 4, 0 8" fill="var(--lecture-accent)" />
+              </marker>
+            </defs>
+            <rect x="40" y="36" width="140" height="48" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="210" y="36" width="140" height="48" rx="8" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <rect x="380" y="36" width="140" height="48" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <line x1="182" y1="60" x2="206" y2="60" stroke="var(--lecture-accent)" stroke-width="2" marker-end="url(#o3c)" />
+            <line x1="352" y1="60" x2="376" y2="60" stroke="var(--lecture-accent)" stroke-width="2" marker-end="url(#o3c)" />
+            <g class="diagram-labels">
+              <text x="110" y="64" text-anchor="middle" fill="var(--color-text)" font-size="12">Caller</text>
+              <text x="280" y="64" text-anchor="middle" fill="var(--color-text)" font-size="12">call</text>
+              <text x="450" y="64" text-anchor="middle" fill="var(--color-text)" font-size="12">Callee entry</text>
+              <text x="280" y="92" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">return address saved per ABI (link reg or stack)</text>
+            </g>
+          </svg>
+          <figcaption>
+            Tail calls reuse stack frames—debuggers may show surprising backtraces when optimization applies.
+          </figcaption>
+        </figure>
+      </section>
+
+      <section id="c-align" class="concept-section">
+        <h2 id="l3-seg-e">5. Segment E — Alignment and memory access</h2>
+
+        <h4 class="segment-subhead" id="l3-e1">E1 — Why aligned accesses help; struct padding</h4>
+        <p>
+          Hardware often handles naturally aligned scalars in one go; misaligned accesses may split across lines, use
+          slower paths, or fault depending on ISA and privilege. Struct layout inserts <strong>padding</strong> so each
+          member satisfies alignment—ABI + compiler flags determine the exact shape; two compilers can disagree if you
+          violate the platform contract.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 88" role="img" aria-labelledby="o3-al-title">
+            <title id="o3-al-title">Aligned word on 4-byte boundary</title>
+            <rect x="48" y="36" width="424" height="36" rx="6" fill="var(--color-bg)" stroke="var(--color-border)" stroke-width="1.5" />
+            <rect x="176" y="36" width="96" height="36" rx="4" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <g class="diagram-labels">
+              <text x="224" y="58" text-anchor="middle" fill="var(--color-text)" font-size="12">aligned 32-bit word</text>
+              <text x="260" y="78" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">address mod 4 = 0</text>
+            </g>
+          </svg>
+          <figcaption>
+            Packed structs trade space vs alignment hazards—compiler flags expose layout decisions.
+          </figcaption>
+        </figure>
+        <div class="interactive-card" role="region" aria-labelledby="o3-al-quiz">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="o3-al-quiz">Quick alignment check</h3>
+            <span class="interactive-badge">Self-check</span>
+          </div>
+          <p style="margin-top: 0">Address 0x1003 loads a 32-bit int with strict alignment—typically:</p>
+          <div class="btn-group">
+            <button type="button" class="btn" id="o3-al-w">Always fastest</button>
+            <button type="button" class="btn btn-primary" id="o3-al-r">May fault or split access (ISA-dependent)</button>
+          </div>
+          <p class="interactive-hint" id="o3-al-fb"></p>
+        </div>
+      </section>
+
+      <section id="l3-worked" class="concept-section" aria-labelledby="l3-worked-h">
+        <h2 id="l3-worked-h">6. Worked example — load / addi / backward branch (control + data)</h2>
+        <p>
+          RISC-V keeps <strong>flags</strong> out of the picture: compare two registers, then branch. The fragment
+          below shows a counter in <code>t0</code> walking an array base in <code>t1</code> (already set up). Follow
+          <strong>PC</strong>, <strong>registers</strong>, and the <strong>taken</strong> backward branch.
+        </p>
+        <pre class="asm-listing"><span class="cmt"># t1 = &amp;a[0], t2 = n (elements), t0 = i — illustration only</span>
+loop:
+    slli t3, t0, 2          <span class="cmt"># t3 ← i*4  (offset bytes)</span>
+    add  t4, t1, t3         <span class="cmt"># t4 ← address of a[i]</span>
+    lw   t5, 0(t4)          <span class="cmt"># t5 ← memory word (sign-extended to XLEN)</span>
+    addi t0, t0, 1          <span class="cmt"># i++</span>
+    blt  t0, t2, loop       <span class="cmt"># if i &lt; n, PC ← loop</span></pre>
+        <table class="exec-trace">
+          <thead>
+            <tr>
+              <th scope="col">Insn</th>
+              <th scope="col">Dominant effects</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>slli</code></td>
+              <td>Forms scaled index without touching memory—pure register ALU work.</td>
+            </tr>
+            <tr>
+              <td><code>add</code></td>
+              <td>Effective address lives in <code>t4</code> before the load.</td>
+            </tr>
+            <tr>
+              <td><code>lw</code></td>
+              <td>Only explicit memory read in the sequence; miss stalls appear here first.</td>
+            </tr>
+            <tr>
+              <td><code>addi</code></td>
+              <td>Advances induction variable—often paired with later branch.</td>
+            </tr>
+            <tr>
+              <td><code>blt</code></td>
+              <td>If taken, PC jumps backward → frontend refetches from <code>loop</code>; this closes L6’s prediction story.</td>
+            </tr>
+          </tbody>
+        </table>
+        <p style="font-size: 0.9rem; color: var(--color-text-muted)">
+          Each row is still “one instruction retires with ISA-visible effects”; μarch overlaps them across stages when the
+          pipe is full.
+        </p>
+      </section>
+
+      <section id="c-myths" class="concept-section">
+        <h2>7. Misconceptions</h2>
+        <div class="misconception-box" style="margin-top: 0">
+          <h3>“Assembly line count tracks C line count.”</h3>
+          <p>Optimization interleaves, deletes, unrolls—use debug symbols to correlate.</p>
+        </div>
+        <div class="misconception-box">
+          <h3>“Branches are cheap.”</h3>
+          <p>Mispredictions and frontend bubbles hurt CPI—branchy inner loops matter.</p>
+        </div>
+      </section>
+
+      <section id="c-recap" class="lecture-recap">
+        <h2>8. Recap</h2>
+        <ul>
+          <li>Operands: <code>x</code> registers, small immediates, memory via <code>lw</code>/<code>sw</code> + explicit address math.</li>
+          <li>EA for loads/stores is <code>rs1 + imm₁₂</code>; PC-relative branches stay compact; PIC sequences mix <code>auipc</code>/<code>jalr</code>.</li>
+          <li>Control flow lowers to compare/register branches + <code>jal</code>/<code>jalr</code>; obey the ABI argument registers.</li>
+          <li>Respect alignment for performance and correctness on strict ISAs.</li>
+        </ul>
+        <p style="margin: 1rem 0 0; font-size: 0.9rem; color: var(--color-text-muted)">
+          Next: <a href="lecture-04.html">Lecture 4</a> — stack frames and calling conventions.
+        </p>
+      </section>
+
+      <nav class="lecture-pager" aria-label="Lecture navigation bottom">
+        <a href="lecture-02.html">← Lecture 2</a>
+        <span class="muted">Lecture 3</span>
+        <a href="lecture-04.html">Lecture 4 →</a>
+      </nav>
+
+      <footer class="lecture-footer">
+        <p>
+          <a href="../../../curriculum/courses/CSE-090/syllabus.md">CSE-090 syllabus</a>
+          ·
+          <a href="index.html">All web lectures</a>
+        </p>
+      </footer>
+    </main>
+
+    <script>
+      (function () {
+        function wireCheckpoint(id, ok, bad) {
+          var fb = document.getElementById("fb-" + id);
+          if (!fb) return;
+          document.querySelectorAll('[data-check="' + id + '"]').forEach(function (b) {
+            b.addEventListener("click", function () {
+              var good = b.getAttribute("data-choice") === "right";
+              fb.className = "feedback " + (good ? "success" : "info") + " visible";
+              fb.textContent = good ? ok : bad;
+            });
+          });
+        }
+        wireCheckpoint(
+          "o3a",
+          "Yes—RISC-V (like our reference load/store RISC) keeps ALU operands in registers.",
+          "Memory operands appear in some CISC ALU forms but not in basic RISC-V integer ops."
+        );
+        wireCheckpoint(
+          "o3b",
+          "Correct — encoding width limits immediates; big constants use lui/auipc + addi sequences.",
+          "Instruction encoding limits literal bit fields."
+        );
+        wireCheckpoint(
+          "o3c",
+          "Right — RISC-V branches embed register compares + PC-relative offset.",
+          "There is no ARM/x86-style flags register feeding branches."
+        );
+
+        var qs = [
+          {
+            q: 'Phrase: “Encode branch target as PC + small offset.”',
+            ok: "pcrel",
+            msg: "PC-relative branches use compact offsets from the branch instruction."
+          },
+          {
+            q: 'Phrase: “Effective address = base register + displacement.”',
+            ok: "disp",
+            msg: "Base + displacement covers globals, locals, struct fields encoded as offsets."
+          },
+          {
+            q: 'Phrase: “Effective address equals contents of one pointer register.”',
+            ok: "reg",
+            msg: "Register indirect / [base] when displacement is zero or omitted."
+          }
+        ];
+        var qi = 0;
+        var qEl = document.getElementById("o3-mode-q");
+        var fb = document.getElementById("o3-mode-fb");
+        function renderQ() {
+          qEl.textContent = qs[qi].q;
+          fb.textContent = "";
+        }
+        document.querySelectorAll("[data-mode]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var pick = btn.getAttribute("data-mode");
+            var cur = qs[qi];
+            if (pick === cur.ok) {
+              fb.style.color = "var(--color-success)";
+              fb.textContent = cur.msg;
+            } else {
+              fb.style.color = "var(--color-warning)";
+              fb.textContent = "Try a different addressing family.";
+            }
+          });
+        });
+        document.getElementById("o3-mode-next").addEventListener("click", function () {
+          qi = (qi + 1) % qs.length;
+          renderQ();
+        });
+        renderQ();
+
+        document.getElementById("o3-al-r").addEventListener("click", function () {
+          document.getElementById("o3-al-fb").textContent =
+            "Correct — misalignment may require microcode assists or faults depending on ISA/mode.";
+          document.getElementById("o3-al-fb").style.color = "var(--color-success)";
+        });
+        document.getElementById("o3-al-w").addEventListener("click", function () {
+          document.getElementById("o3-al-fb").textContent =
+            "Misaligned accesses often cost extra cycles or trap.";
+          document.getElementById("o3-al-fb").style.color = "var(--color-warning)";
+        });
+      })();
+    </script>
+  </body>
+</html>

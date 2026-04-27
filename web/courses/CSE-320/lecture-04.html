@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CSE-320 · Lecture 4 · Out-of-order execution</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../../styles/course-lecture.css" />
+    <style>
+      :root {
+        --lecture-accent: #93c5fd;
+      }
+      .rob-slot {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        margin: 2px;
+        border-radius: 6px;
+        border: 1px solid var(--color-border);
+        font-size: 0.7rem;
+        font-family: var(--font-mono);
+      }
+      .rob-slot.filled {
+        background: rgba(147, 197, 253, 0.2);
+        border-color: var(--lecture-accent);
+      }
+    </style>
+  </head>
+  <body>
+    <a class="lecture-skip" href="#main">Skip to lesson content</a>
+    <header class="lecture-header">
+      <div class="lecture-header-inner">
+        <nav class="lecture-breadcrumb" aria-label="Breadcrumb">
+          <a href="../../../curriculum/course-catalog.md">Curriculum</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-320/syllabus.md">CSE-320</a>
+          · Lecture 4
+        </nav>
+        <div class="lecture-title-block">
+          <h1>Lecture 4 — Out-of-order execution (conceptual)</h1>
+          <p class="lecture-meta">Computer Architecture · Online · Interactive</p>
+        </div>
+      </div>
+    </header>
+
+    <main id="main" class="lecture-main">
+      <nav class="lecture-pager" aria-label="Lecture navigation">
+        <a href="lecture-03.html">← Lecture 3</a>
+        <span class="muted">CSE-320 · L4 / 10</span>
+        <a href="lecture-05.html">Lecture 5 →</a>
+      </nav>
+
+                        <section class="lecture-spine" aria-labelledby="lecture-spine-4">
+        <h2 id="lecture-spine-4">Lecture spine</h2>
+        <p class="lecture-spine-source">
+          Mirrors the expanded outline in
+          <a href="../../../curriculum/courses/CSE-320/lectures.md"><code>CSE-320/lectures.md</code></a>
+          (<strong>Lecture 4</strong> — Out-of-order execution (conceptual)).
+        </p>
+        <p class="lecture-builds-on">
+          <strong>Builds on:</strong> L2–3 pipeline limits; instruction-level parallelism vocabulary.
+        </p>
+        <h3 class="teachable-lines-heading">Teachable lines (8)</h3>
+        <ol class="teachable-lines">
+          <li>Motivate <strong>OoO</strong>: execute ready instructions past stalled older ones—rename illusion.</li>
+          <li>Introduce <strong>reservation stations</strong> + <strong>ROB</strong> roles—commit in-order semantics preserved (<code>CSE-090</code>).</li>
+          <li>Explain <strong>register renaming</strong> eliminating false dependencies—renaming vs forwarding distinction.</li>
+          <li>Discuss <strong>memory disambiguation</strong> difficulty—loads/stores reorder carefully (<code>CSE-070</code> memory model echo).</li>
+          <li>Limits: <strong>window size</strong>, <strong>issue width</strong>, <strong>execution units</strong>—roofline sibling thinking (<code>L7</code>).</li>
+          <li>Compiler interaction: <strong>scheduling less critical</strong> sometimes—still matters for SIMD (<code>CSE-255</code>).</li>
+          <li>Ethics: <strong>timing channels</strong> emerge from speculation + caches—preview (<code>L9</code>, <code>CSE-360</code>).</li>
+          <li>Scope: deep microarchitecture optional specialized electives—conceptual literacy goal here.</li>
+        </ol>
+      </section>
+
+      <p class="lead-in">
+        Lecture 2 introduced <strong>pipelines</strong>—overlapping stages for each instruction. This
+        lecture explains <strong>out-of-order execution</strong> at a conceptual level only: we use C
+        examples for dependencies and never assume you have studied register renaming tables or the
+        circuit inside a scheduler.
+      </p>
+      <p class="lead-in" style="margin-top: -0.5rem">
+        First imagine <strong>in-order</strong> execution: instructions finish their visible effects
+        in program order. Then ask when reordering <em>internally</em> could save time without changing
+        what your C program is allowed to observe.
+      </p>
+      <p class="lead-in" style="margin-top: -0.5rem">
+        Allocate time: out-of-order cores are famously hard on first exposure. Treat this lecture like a
+        chapter you read twice—once for story, once while dragging sliders and narrating causality.
+      </p>
+
+      <div id="c-warmup" class="lecture-warmup">
+        <h2>Start here — dependencies and instruction order</h2>
+        <div class="grounding-box">
+          <h3>What we assume</h3>
+          <p style="margin: 0">
+            You can read short C snippets with multiple statements and simple loops. You do
+            <strong>not</strong> need to know how many assembly instructions one line of C becomes, or
+            what a reorder buffer looks like in silicon. When we say “instruction A must precede B,”
+            translate that to “the value B needs is produced by A”—the same reasoning you would use to
+            argue that <code>y = x + 1;</code> cannot run before <code>x</code> is defined.
+          </p>
+        </div>
+        <h3>In-order execution (mental model)</h3>
+        <p>
+          Think: instruction A finishes its visible effect before B starts, as far as the architected
+          machine state is concerned. Simple to reason about, but if B does not actually depend on A,
+          we might have left performance on the table.
+        </p>
+        <h3>Dependencies</h3>
+        <p>
+          If B uses a value produced by A, B must wait for A—this is a <strong>dependency</strong>. A
+          long chain of dependent operations serializes work; independent operations offer
+          <strong>parallel slack</strong> if the hardware can find it.
+        </p>
+        <p>
+          Tiny C sketch:
+          <code style="display: block; margin: 0.5rem 0; font-size: 0.9rem">int u = a + b; int v = u * 2; int w = v + 1;</code>
+          Each line depends on the previous—little room to overlap. Compare to
+          <code style="display: block; margin: 0.5rem 0; font-size: 0.9rem">int p = a + b; int q = c + d;</code>
+          where <code>p</code> and <code>q</code> could be computed in either order if the machine has
+          enough independent hardware—<em>that</em> independence is what out-of-order cores try to find
+          automatically.
+        </p>
+        <h3>Instruction-level parallelism (ILP)</h3>
+        <p>
+          <strong>ILP</strong> means there are multiple instructions that could run concurrently
+          <em>without violating dependencies</em>. Out-of-order cores try to exploit ILP while still
+          committing results in an order that matches architecture rules.
+        </p>
+        <div class="slow-path">
+          <h4>Loops and dependence chains (why some C codes feel “serial”)</h4>
+          <p>
+            Consider <code>s = f(s, a[i++]);</code> each iteration: the next iteration depends on the
+            updated accumulator <code>s</code>. Hardware sees a dependency chain carrying through the
+            loop—hard to overlap iterations even if additions themselves are cheap. Now compare to two
+            independent accumulators or SIMD-friendly batches—same high-level language, different
+            available parallelism because dependencies differ.
+          </p>
+        </div>
+        <h3>Only then: out-of-order and the ROB</h3>
+        <p>
+          An <strong>out-of-order</strong> core may execute instructions as soon as operands are
+          ready (not necessarily program order). A <strong>reorder buffer</strong> helps retire
+          instructions and handle interrupts as if execution had been in-order—details below.
+        </p>
+        <div class="slow-path">
+          <h4>Execution vs retirement (repeat until comfortable)</h4>
+          <p>
+            <strong>Execute early:</strong> once operands exist, an instruction’s arithmetic might finish
+            out of program order if dependencies allow. <strong>Retire in order:</strong> when results
+            become visible to later instructions according to ISA rules, the CPU usually walks program
+            order so exceptions and precise traps make sense—exactly like grading exam pages in student ID
+            order even if you graded question 3 before question 2 internally.
+          </p>
+          <p>
+            The ROB is bookkeeping for that story: it remembers what still needs an in-order stamp even
+            if execution units finished early.
+          </p>
+        </div>
+        <div class="glossary" aria-label="Lecture 4 glossary">
+          <h3>Mini-glossary</h3>
+          <dl>
+            <dt>ILP</dt>
+            <dd>Instruction-level parallelism—independent instructions that could overlap if the machine can find them.</dd>
+            <dt>Dispatch / issue</dt>
+            <dd>When the machine accepts work into its out-of-order structures (names vary by text).</dd>
+            <dt>Retire (commit)</dt>
+            <dd>When results become architecturally visible in program order—what the ISA “sees.”</dd>
+            <dt>ROB</dt>
+            <dd>Reorder buffer: in-order bookend that enables in-order retirement despite out-of-order execution.</dd>
+          </dl>
+        </div>
+        <div class="checkpoint" role="region" aria-label="Checkpoint: OoO">
+          <h3>Checkpoint — what OoO preserves</h3>
+          <p>
+            Out-of-order execution <strong>changes timing of internal work</strong>. What must still
+            match a simple in-order machine for <em>correctness</em> (for the values the ISA defines)?
+          </p>
+          <div class="btn-group">
+            <button class="btn" type="button" data-check="l4a" data-choice="wrong">The exact cycle when each μop starts (always)</button>
+            <button class="btn btn-primary" type="button" data-check="l4a" data-choice="right">The architected final results and exception order rules the ISA requires</button>
+            <button class="btn" type="button" data-check="l4a" data-choice="wrong">The physical temperature of the package</button>
+          </div>
+          <p class="feedback info visible" id="fb-l4a" style="margin-top: 0.75rem">Choose an option.</p>
+        </div>
+        <div class="checkpoint" role="region" aria-label="Checkpoint: ROB">
+          <h3>Checkpoint — ROB role</h3>
+          <p>
+            The ROB is primarily there to:
+          </p>
+          <div class="btn-group">
+            <button class="btn" type="button" data-check="l4b" data-choice="wrong">Increase L1 cache capacity</button>
+            <button class="btn btn-primary" type="button" data-check="l4b" data-choice="right">Track in-flight ops and retire in order (and help with precise faults)</button>
+            <button class="btn" type="button" data-check="l4b" data-choice="wrong">Replace branch prediction</button>
+          </div>
+          <p class="feedback info visible" id="fb-l4b" style="margin-top: 0.75rem">Choose an option.</p>
+        </div>
+      </div>
+
+      <aside class="lecture-outline" aria-labelledby="outline-heading">
+        <h2 id="outline-heading">In this lecture</h2>
+        <ol>
+          <li><a href="#c-warmup">Start here — dependencies, ILP, checkpoints</a></li>
+          <li><a href="#c-ilp">ILP and the scheduling window</a></li>
+          <li><a href="#c-rob">Reorder buffer (concept)</a></li>
+          <li><a href="#c-model">Throughput toy model</a></li>
+          <li><a href="#w320-l4">Worked rename + WAW</a></li>
+          <li><a href="#c-myths">Common misconceptions</a></li>
+          <li><a href="#c-recap">Recap</a></li>
+        </ol>
+      </aside>
+
+      <section id="c-ilp" class="concept-section">
+        <h2>2. ILP and dynamic scheduling</h2>
+        <p>
+          Independent instructions can overlap in time; dependent chains force ordering. Dynamic
+          schedulers look for instructions whose inputs are ready, subject to execution ports, rename
+          registers, and buffering limits (next sections).
+        </p>
+        <p>
+          Without hardware jargon: imagine a tiny team where Alice must finish her spreadsheet row
+          before Bob can use the number—sequential. If Carol and Dana can work on unrelated rows at the
+          same time, the team has parallelism slack. CPUs hunt for that slack among machine instructions
+          while still publishing final register and memory effects as if work happened in program order.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 138" role="img" aria-labelledby="l4-ilp-title">
+            <title id="l4-ilp-title">Dependent chain versus parallel slack</title>
+            <desc>Diagram shows a vertical chain of dependent operations and separate parallel branches.</desc>
+            <line x1="76" y="36" x2="76" y="118" stroke="var(--lecture-accent)" stroke-width="2.5" />
+            <polygon points="76,36 84,46 68,46" fill="var(--lecture-accent)" />
+            <rect x="88" y="48" width="64" height="22" rx="4" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="88" y="78" width="64" height="22" rx="4" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="88" y="108" width="64" height="22" rx="4" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="240" y="44" width="72" height="24" rx="4" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="330" y="44" width="72" height="24" rx="4" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="420" y="44" width="72" height="24" rx="4" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <g class="diagram-labels">
+              <text x="120" y="22" fill="var(--color-text-muted)" font-size="11">Serialized chain</text>
+              <text x="280" y="22" fill="var(--color-text-muted)" font-size="11">Independent ops (slack)</text>
+              <text x="360" y="100" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">Scheduler fills execution ports when slack exists</text>
+            </g>
+          </svg>
+          <figcaption>
+            Long chains cap throughput at one result per step; extra independent work gives the scheduler
+            something else to launch in parallel.
+          </figcaption>
+        </figure>
+        <div class="slow-path">
+          <h4>How to read the dependency-chain sliders</h4>
+          <p>
+            “Chain length” imagines how many dependent operations sit in a row—each must wait on the
+            previous result. Longer chains cap peak IPC because even infinite execution units cannot break
+            RAW dependencies. “Parallel slack” adds fictitious independent work each cycle—think
+            independent expressions that could execute side by side if ports exist.
+          </p>
+          <p>
+            Move chain length up: the hint should emphasize serialization dominating. Move parallel slack
+            up: scheduling has more degrees of freedom—until other limits (ports, ROB) bite in later
+            sections.
+          </p>
+        </div>
+        <div class="interactive-card" role="region" aria-labelledby="t-ilp-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="t-ilp-title">Dependency chain length</h3>
+            <span class="interactive-badge">Slider</span>
+          </div>
+          <div class="slider-row">
+            <label for="chain">
+              Critical dependency chain length (cycles of serialized work per “wave”)
+              <span class="value-pill" id="chain-out">4</span>
+            </label>
+            <input type="range" id="chain" min="1" max="16" step="1" value="4" />
+          </div>
+          <div class="slider-row">
+            <label for="ilp-par">
+              Independent parallel ops available each cycle (“extra” ILP)
+              <span class="value-pill" id="ilp-out">2</span>
+            </label>
+            <input type="range" id="ilp-par" min="0" max="8" step="1" value="2" />
+          </div>
+          <p class="interactive-hint" id="ilp-hint" aria-live="polite"></p>
+        </div>
+      </section>
+
+      <section id="c-rob" class="concept-section">
+        <h2>3. Reorder buffer (ROB)</h2>
+        <p>
+          Think of the ROB as an <strong>ordered checklist</strong> of instructions that have entered
+          the machine but have not yet been “officially finished” from the ISA’s viewpoint. Execution
+          units might finish arithmetic out of order, but <strong>retirement</strong> (making results
+          architecturally visible, handling faults in order) walks the ROB in program order.
+        </p>
+        <p>
+          The ROB holds instructions from dispatch until retirement. That anchors
+          <strong>in-order retirement</strong> even when execution completes out of order—essential for
+          precise exceptions and for respecting memory ordering rules at the ISA level.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 150" role="img" aria-labelledby="l4-rob-title">
+            <title id="l4-rob-title">Reorder buffer in program order with out-of-order completion</title>
+            <desc>Horizontal slots numbered for program order; some marked executed and retirement pointer at earliest incomplete.</desc>
+            <rect x="40" y="40" width="56" height="40" rx="4" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="104" y="40" width="56" height="40" rx="4" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="168" y="40" width="56" height="40" rx="4" fill="var(--color-surface-raised)" stroke="var(--color-border)" stroke-width="1.2" />
+            <rect x="232" y="40" width="56" height="40" rx="4" fill="var(--color-surface-raised)" stroke="var(--color-border)" stroke-width="1.2" />
+            <g class="diagram-labels">
+              <text x="260" y="22" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">ROB entries (program order →)</text>
+              <text x="68" y="64" text-anchor="middle" fill="var(--color-text)" font-size="11">1 ✓</text>
+              <text x="132" y="64" text-anchor="middle" fill="var(--color-text)" font-size="11">2 ex</text>
+              <text x="196" y="64" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">3</text>
+              <text x="260" y="64" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">4</text>
+              <text x="320" y="64" fill="var(--color-text-muted)" font-size="11">…</text>
+              <text x="260" y="112" text-anchor="middle" fill="var(--lecture-accent)" font-size="11">Retire in-order · execute may finish out-of-order</text>
+            </g>
+          </svg>
+          <figcaption>
+            Instructions enter and retire in program order; execution completes as soon as operands are
+            ready—ROB reconciles the two stories.
+          </figcaption>
+        </figure>
+        <div class="slow-path">
+          <h4>ROB analogy: airport departure board</h4>
+          <p>
+            Flights (instructions) may finish boarding (execute) in messy order—weather, gate changes—but
+            passengers still want announcements in scheduled flight number order for fairness. The ROB is
+            like the ordered list of flights not yet marked “closed”—the CPU cannot forget a pending
+            instruction whose effects have not been committed to architectural state.
+          </p>
+          <p>
+            When the ROB fills, new instructions cannot enter—think “no more planes allowed on the
+            taxiway until departures clear.” That stall is structural at the microarchitecture level; your
+            C program did not change, but throughput collapses until space frees up.
+          </p>
+        </div>
+        <div class="interactive-card" role="region" aria-labelledby="t-rob-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="t-rob-title">ROB occupancy playground</h3>
+            <span class="interactive-badge">Visual</span>
+          </div>
+          <div class="slider-row">
+            <label for="rob-size">
+              ROB entries (max)
+              <span class="value-pill" id="rob-max">128</span>
+            </label>
+            <input type="range" id="rob-size" min="32" max="320" step="16" value="128" />
+          </div>
+          <div class="slider-row">
+            <label for="rob-used">
+              In-flight ops (conceptual pressure)
+              <span class="value-pill" id="rob-u">80</span>
+            </label>
+            <input type="range" id="rob-used" min="0" max="320" step="4" value="80" />
+          </div>
+          <div id="rob-vis" aria-label="ROB occupancy"></div>
+          <p class="interactive-hint">
+            When the ROB fills, the frontend stops dispatching—this is one limit on exposed ILP
+            even if execution units sit idle.
+          </p>
+        </div>
+      </section>
+
+      <section id="c-model" class="concept-section">
+        <h2>4. Throughput toy model</h2>
+        <p>
+          <strong>IPC</strong> = instructions retired per cycle (higher is better). Even if the program
+          has lots of ILP, the core can only issue so many μops per cycle, and internal buffers (like
+          the ROB) can fill up and block the frontend. The toy sliders combine those limits into one
+          napkin number—use it for intuition, not predictions.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 128" role="img" aria-labelledby="l4-ipc-title">
+            <title id="l4-ipc-title">IPC limited by minimum of issue width, available ILP, and ROB headroom</title>
+            <desc>Three walls converging on achievable IPC.</desc>
+            <rect x="30" y="36" width="130" height="52" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.4" />
+            <rect x="195" y="36" width="130" height="52" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.4" />
+            <rect x="360" y="36" width="130" height="52" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.4" />
+            <g class="diagram-labels">
+              <text x="95" y="58" text-anchor="middle" fill="var(--color-text)" font-size="12">Issue width</text>
+              <text x="95" y="76" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">hardware supply</text>
+              <text x="260" y="58" text-anchor="middle" fill="var(--color-text)" font-size="12">Program ILP</text>
+              <text x="260" y="76" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">parallelism demand</text>
+              <text x="425" y="58" text-anchor="middle" fill="var(--color-text)" font-size="12">Buffer space</text>
+              <text x="425" y="76" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">ROB / queues</text>
+              <text x="260" y="112" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">IPC ≈ min of what you can issue, find, and buffer</text>
+            </g>
+          </svg>
+          <figcaption>
+            Throughput is bounded by the tightest limit: wide cores starve without parallel instructions;
+            parallel code starves without buffers and issue slots.
+          </figcaption>
+        </figure>
+        <div class="slow-path">
+          <h4>Decode the IPC sandbox knob by knob</h4>
+          <p>
+            <strong>Issue width:</strong> upper bound on how many μops per cycle the frontend may launch
+            into the out-of-order core—hardware parallelism supply. <strong>Program ILP:</strong> how much
+            parallelism your instruction stream offers—demand. <strong>ROB headroom:</strong> whether
+            buffering chokes before execution does; low headroom simulates “window full” stalls.
+          </p>
+          <p>
+            Real CPUs also hit cache misses, branch mispredicts, and SIMD alignment issues—this model
+            isolates only width/ILP/buffer coupling so you can reason about one interaction at a time.
+          </p>
+        </div>
+        <div class="interactive-card" role="region" aria-labelledby="t-ipc-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="t-ipc-title">Effective IPC sandbox</h3>
+            <span class="interactive-badge">Sliders</span>
+          </div>
+          <div class="slider-row">
+            <label for="issue-w">
+              Issue / dispatch width (μops/cycle cap)
+              <span class="value-pill" id="iw-out">6</span>
+            </label>
+            <input type="range" id="issue-w" min="2" max="12" step="1" value="6" />
+          </div>
+          <div class="slider-row">
+            <label for="avail-ilp">
+              Program ILP available (0–1 scale)
+              <span class="value-pill" id="ilp2-out">0.65</span>
+            </label>
+            <input type="range" id="avail-ilp" min="0" max="1" step="0.05" value="0.65" />
+          </div>
+          <div class="slider-row">
+            <label for="rob-cap">
+              ROB headroom factor (1 = plenty, 0.3 = pressure)
+              <span class="value-pill" id="rob-f-out">0.85</span>
+            </label>
+            <input type="range" id="rob-cap" min="0.3" max="1" step="0.05" value="0.85" />
+          </div>
+          <div class="metric-grid">
+            <div>
+              <div class="metric-label">Modeled sustained IPC (toy)</div>
+              <div class="metric-big" id="ipc-out">2.97</div>
+            </div>
+          </div>
+          <p class="interactive-hint">
+            Not predictive of real CPUs—designed to connect <em>width</em>, <em>ILP</em>, and
+            <em>window size</em> mentally.
+          </p>
+        </div>
+      </section>
+
+      <section id="w320-l4" class="concept-section" aria-labelledby="w320-l4-h">
+        <h2 id="w320-l4-h">5. Worked example — WAW removed by renaming (RISC-V mnemonics, not silicon)</h2>
+        <p>
+          Without renaming, two writes to the same <strong>architectural</strong> name can serialize even when
+          different logical values could execute out of order. With physical registers, the machine can disambiguate
+          the last writer while preserving in-order <strong>retire</strong> to <code>a0</code> at the end.
+        </p>
+        <pre class="asm-listing">addi a0, t0, 1
+addi a0, t1, 2    <span class="cmt"># rewrites a0 again — WAW on arch a0; rename maps to different phys regs until commit</span></pre>
+        <table class="exec-trace">
+          <thead>
+            <tr>
+              <th scope="col">Idea</th>
+              <th scope="col">Narration</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>ROB + rename</td>
+              <td>Instructions execute when operands ready; ROB drains commits in program order, so the visible a0 is last-writer after both finish.</td>
+            </tr>
+            <tr>
+              <td>Memory ordering</td>
+              <td>Loads/stores still need disambiguation—Lecture 2’s load-use story gets harder when the core reorders them.</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="c-myths" class="concept-section" aria-labelledby="h-m4">
+        <h2 id="h-m4">6. Common misconceptions</h2>
+        <p style="color: var(--color-text-muted); margin-bottom: 1rem">
+          Out-of-order execution is subtle because it sounds like chaos. These myths confuse internal
+          timing with architectural outcomes—undo them by repeating “retirement order ≠ execute order.”
+        </p>
+        <div class="misconception-box" style="margin-top: 0">
+          <h3>“Out-of-order means the program’s semantics are reordered.”</h3>
+          <p>
+            <strong>Visible</strong> state (what the ISA requires) is still built as if the program
+            ran in a legal order; internal timing is what changes.
+          </p>
+          <p>
+            Think of chefs finishing dishes in different ovens but plating courses to diners in menu
+            sequence—diners (your program’s architectural view) still experience the intended order even
+            if the kitchen timeline shuffles.
+          </p>
+        </div>
+        <div class="misconception-box">
+          <h3>“Unlimited ILP is available if the ROB is big enough.”</h3>
+          <p>
+            Dependence chains, memory ordering, and port limits can cap parallelism even with huge
+            windows.
+          </p>
+          <p>
+            If every instruction feeds the next (<code>s = f(s)</code> chains), widening buffers only
+            stores more waiting work—it cannot invent independence that the math does not provide.
+          </p>
+        </div>
+        <div class="misconception-box">
+          <h3>“The IPC toy equals real speedup on my laptop.”</h3>
+          <p>
+            The sliders connect <em>concepts</em>; measured speed needs profiling and the full memory
+            system.
+          </p>
+          <p>
+            Your laptop also runs OS interrupts, DVFS, background threads, and thermal limits—none of
+            which appear in this napkin IPC formula.
+          </p>
+        </div>
+      </section>
+
+      <section id="c-recap" class="lecture-recap" aria-labelledby="h-r4">
+        <h2 id="h-r4">7. Recap</h2>
+        <p style="margin: 0 0 0.75rem; font-size: 0.95rem; color: var(--color-text-muted)">
+          If you can explain these without peeking at section titles, you are ready for memory hierarchy
+          topics—cache misses interact with out-of-order windows in real chips.
+        </p>
+        <ul>
+          <li>Why <strong>ILP</strong> exists and how a <strong>dependency chain</strong> limits it.</li>
+          <li>What the <strong>ROB</strong> is for: in-order <strong>retirement</strong> with out-of-order <strong>execution</strong>.</li>
+          <li>How <strong>issue width</strong>, <strong>available parallelism</strong>, and buffer pressure interact in a toy IPC view.</li>
+          <li>How to narrate the dependency-chain interactive vs the ROB occupancy interactive (different bottlenecks).</li>
+          <li>Why bigger buffers alone cannot defeat fundamentally serial C patterns.</li>
+        </ul>
+        <p style="margin: 1rem 0 0; font-size: 0.9rem; color: var(--color-text-muted)">
+          Next: <a href="lecture-05.html">Lecture 5</a> (memory hierarchy and AMAT).
+        </p>
+      </section>
+
+      <nav class="lecture-pager" aria-label="Lecture navigation bottom">
+        <a href="lecture-03.html">← Lecture 3</a>
+        <span class="muted">Lecture 4</span>
+        <a href="lecture-05.html">Lecture 5 →</a>
+      </nav>
+
+      <footer class="lecture-footer">
+        <p>
+          <a href="../../../curriculum/courses/CSE-320/syllabus.md">Syllabus</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-320/lectures.md">Topic list</a>
+        </p>
+      </footer>
+    </main>
+
+    <script>
+      (function () {
+        function wireCheckpoint(id, correctText, wrongText) {
+          var fb = document.getElementById("fb-" + id);
+          if (!fb) return;
+          document.querySelectorAll('[data-check="' + id + '"]').forEach(function (b) {
+            b.addEventListener("click", function () {
+              var ok = b.getAttribute("data-choice") === "right";
+              fb.className = "feedback " + (ok ? "success" : "info") + " visible";
+              fb.textContent = ok ? correctText : wrongText;
+            });
+          });
+        }
+        wireCheckpoint(
+          "l4a",
+          "Right: the machine must preserve architected results and the ISA’s rules about traps and ordering—internal scheduling can differ.",
+          "Not quite: microarchitecture is allowed to be clever as long as the ISA-visible story is correct."
+        );
+        wireCheckpoint(
+          "l4b",
+          "Right: the ROB (plus surrounding machinery) is the classic structure for in-order commit with out-of-order execute.",
+          "Not quite: think ordering of completion vs caches or predictors."
+        );
+
+        function updIlpHint() {
+          var c = parseInt(document.getElementById("chain").value, 10);
+          var p = parseInt(document.getElementById("ilp-par").value, 10);
+          document.getElementById("chain-out").textContent = String(c);
+          document.getElementById("ilp-out").textContent = String(p);
+          document.getElementById("ilp-hint").innerHTML =
+            "Rough intuition: longer chains reduce overlap; more independent ops increase overlap. With chain length <strong>" +
+            c +
+            "</strong> and parallel slack <strong>" +
+            p +
+            "</strong>, scheduling matters more than raw GHz.";
+        }
+        document.getElementById("chain").addEventListener("input", updIlpHint);
+        document.getElementById("ilp-par").addEventListener("input", updIlpHint);
+        updIlpHint();
+
+        function updRobVis() {
+          var max = parseInt(document.getElementById("rob-size").value, 10);
+          var used = parseInt(document.getElementById("rob-used").value, 10);
+          document.getElementById("rob-max").textContent = String(max);
+          document.getElementById("rob-u").textContent = String(used);
+          var box = document.getElementById("rob-vis");
+          box.innerHTML = "";
+          var slots = Math.min(48, Math.max(max, used));
+          var show = Math.min(slots, 48);
+          var filled = Math.round((used / max) * show);
+          for (var i = 0; i < show; i++) {
+            var d = document.createElement("span");
+            d.className = "rob-slot" + (i < filled ? " filled" : "");
+            d.textContent = i < filled ? "μ" : "";
+            box.appendChild(d);
+          }
+          box.appendChild(document.createElement("br"));
+          var note = document.createElement("span");
+          note.style.fontSize = "0.85rem";
+          note.style.color = "var(--color-text-muted)";
+          note.textContent =
+            "Showing " +
+            show +
+            " snapshot slots; occupancy ≈ " +
+            Math.min(100, Math.round((used / max) * 100)) +
+            "%.";
+          box.appendChild(note);
+        }
+        document.getElementById("rob-size").addEventListener("input", updRobVis);
+        document.getElementById("rob-used").addEventListener("input", updRobVis);
+        updRobVis();
+
+        function updIpc() {
+          var w = parseInt(document.getElementById("issue-w").value, 10);
+          var ilp = parseFloat(document.getElementById("avail-ilp").value, 10);
+          var rf = parseFloat(document.getElementById("rob-cap").value, 10);
+          document.getElementById("iw-out").textContent = String(w);
+          document.getElementById("ilp2-out").textContent = ilp.toFixed(2);
+          document.getElementById("rob-f-out").textContent = rf.toFixed(2);
+          var ipc = Math.min(w, 1 + ilp * 4, (1 + ilp * 4) * rf);
+          ipc = Math.min(ipc, w);
+          document.getElementById("ipc-out").textContent = ipc.toFixed(2);
+        }
+        document.getElementById("issue-w").addEventListener("input", updIpc);
+        document.getElementById("avail-ilp").addEventListener("input", updIpc);
+        document.getElementById("rob-cap").addEventListener("input", updIpc);
+        updIpc();
+      })();
+    </script>
+  </body>
+</html>

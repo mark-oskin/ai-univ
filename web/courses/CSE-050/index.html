@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CSE-050 · Interactive web lectures</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700&family=JetBrains+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../../styles/course-lecture.css" />
+    <style>
+      :root {
+        --lecture-accent: #06b6d4;
+      }
+      .index-list {
+        list-style: none;
+        padding: 0;
+        margin: 1.5rem 0 0;
+      }
+      .index-list li {
+        margin-bottom: 0.65rem;
+      }
+      .index-list a {
+        font-weight: 600;
+      }
+      .index-list span {
+        color: var(--color-text-muted);
+        font-size: 0.9rem;
+        margin-left: 0.35rem;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="lecture-header">
+      <div class="lecture-header-inner">
+        <nav class="lecture-breadcrumb" aria-label="Breadcrumb">
+          <a href="../../../curriculum/course-catalog.md">Curriculum</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-050/syllabus.md">CSE-050</a>
+          · Web lectures
+        </nav>
+        <div class="lecture-title-block">
+          <h1>CSE-050 — Interactive lectures</h1>
+          <p class="lecture-meta">
+            Digital Logic &amp; Design · Shared styles: <code>web/styles/course-lecture.css</code>
+          </p>
+        </div>
+      </div>
+    </header>
+    <main class="lecture-main">
+      <p style="color: var(--color-text-muted)">
+        These pages mirror the blueprint in <code>curriculum/courses/CSE-050/lectures.md</code>: each lecture opens with a
+        <strong>Lecture spine</strong> (<strong>Builds on</strong> + ordered <strong>Teachable lines</strong>), then
+        segments with <strong>SVG figures</strong>, <strong>checkpoint quizzes</strong>, and <strong>slider / button
+        labs</strong>. HDL examples use a <strong>Verilog / SystemVerilog</strong>-style subset aligned with the syllabus.
+      </p>
+      <p style="color: var(--color-text-muted); margin-top: 0.75rem">
+        Prerequisites: <code>CSE-000</code> recommended; <code>MTH-101</code> helpful. Prepares you for
+        <a href="../CSE-090/index.html">CSE-090</a> (organization) and <code>CSE-200</code> (embedded).
+      </p>
+      <p style="color: var(--color-text-muted); margin-top: 0.75rem">
+        Lectures <strong>1–10</strong> include segment prose, multiple SVG diagrams, checkpoints, and JS labs aligned with the
+        per-lecture authoring checklist in <code>lectures.md</code>.
+      </p>
+      <ul class="index-list">
+        <li><a href="lecture-01.html">Lecture 1</a> <span>— Why digital? Bits, wires, and the abstraction ladder</span></li>
+        <li><a href="lecture-02.html">Lecture 2</a> <span>— Boolean algebra: laws, truth tables, canonical forms</span></li>
+        <li><a href="lecture-03.html">Lecture 3</a> <span>— Combinational building blocks</span></li>
+        <li><a href="lecture-04.html">Lecture 4</a> <span>— Timing: propagation, hazards, registers</span></li>
+        <li><a href="lecture-05.html">Lecture 5</a> <span>— Sequential primitives</span></li>
+        <li><a href="lecture-06.html">Lecture 6</a> <span>— Finite state machines</span></li>
+        <li><a href="lecture-07.html">Lecture 7</a> <span>— Datapath + control</span></li>
+        <li><a href="lecture-08.html">Lecture 8</a> <span>— HDL I: modeling + simulation</span></li>
+        <li><a href="lecture-09.html">Lecture 9</a> <span>— HDL II: synthesizable style</span></li>
+        <li><a href="lecture-10.html">Lecture 10</a> <span>— Integration + next courses</span></li>
+      </ul>
+    </main>
+    <footer class="lecture-footer">
+      <p>
+        <a href="../../../curriculum/courses/CSE-050/syllabus.md">CSE-050 syllabus</a>
+        ·
+        <a href="../../../curriculum/courses/CSE-050/lectures.md">Lecture blueprint</a>
+      </p>
+    </footer>
+  </body>
+</html>

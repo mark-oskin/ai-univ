@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CSE-090 · Lecture 5 · Datapath and control</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700&family=JetBrains+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../../styles/course-lecture.css" />
+    <style>
+      :root {
+        --lecture-accent: #fbbf24;
+      }
+    </style>
+  </head>
+  <body>
+    <a class="lecture-skip" href="#main">Skip to lesson content</a>
+
+    <header class="lecture-header">
+      <div class="lecture-header-inner">
+        <nav class="lecture-breadcrumb" aria-label="Breadcrumb">
+          <a href="../../../curriculum/course-catalog.md">Curriculum</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-090/syllabus.md">CSE-090</a>
+          · Lecture 5
+        </nav>
+        <div class="lecture-title-block">
+          <h1>Lecture 5 — Datapath and control</h1>
+          <p class="lecture-meta">Computer Organization &amp; Assembly · Online · Interactive</p>
+        </div>
+      </div>
+    </header>
+
+    <main id="main" class="lecture-main">
+      <nav class="lecture-pager" aria-label="Lecture navigation">
+        <a href="lecture-04.html">← Lecture 4</a>
+        <span class="muted">CSE-090 · L5 / 10</span>
+        <a href="lecture-06.html">Lecture 6 →</a>
+      </nav>
+
+                                                                                          <section class="lecture-spine" aria-labelledby="lecture-spine-5">
+        <h2 id="lecture-spine-5">Lecture spine</h2>
+        <p class="lecture-spine-source">
+          Mirrors the expanded outline in
+          <a href="../../../curriculum/courses/CSE-090/lectures.md"><code>CSE-090/lectures.md</code></a>
+          (<strong>Lecture 5</strong> — Datapath and control).
+        </p>
+        <p class="lecture-builds-on">
+          <strong>Builds on:</strong> L1 (fetch/decode mental model); L3–4 (what instructions <em>do</em>). <em>Bridge:</em> opcode → actions.
+        </p>
+        <h3 class="teachable-lines-heading">Teachable lines (9)</h3>
+        <ol class="teachable-lines">
+          <li>Place <strong>PC, I-mem, RF, ALU, D-mem, muxes</strong> in the mental datapath picture.</li>
+          <li>Contrast <strong>single-cycle vs multi-cycle vs pipelined</strong> stories (preview pipeline overlap).</li>
+          <li>Walk <strong>F/D/X/M/W</strong> responsibilities for one instruction’s snapshot.</li>
+          <li>Note <strong>immediate extension</strong> timing and register read/write conceptual timing.</li>
+          <li>Map <strong>opcode → control signals</strong> (ALU op, mem RW, reg write, branch select).</li>
+          <li>Argue <strong>critical path</strong> sets clock in single-cycle designs.</li>
+          <li>Name <strong>structural / RAW / control</strong> hazards at a high level; pointer to L6.</li>
+          <li>Contrast <strong><code>add</code></strong> vs <strong>`ld`/`sd`</strong>: memory stage busy on loads/stores; address generation before data memory.</li>
+          <li>Follow sign/zero extension path for <strong>`lw`/`ld`</strong> results into the register file at writeback.</li>
+        </ol>
+      </section>
+
+      <p class="lead-in">
+        A CPU combines a <strong>datapath</strong> (ALU, register file, memories, muxes) with a
+        <strong>control</strong> unit that turns instruction bits into timed control signals. We walk the
+        fetch/decode/execute mental model, single-cycle timing limits, and why hazards foreshadow pipelining.
+        Concrete <strong>RISC-V</strong> examples contrast register-only <code>add</code> with <code>ld</code>/<code>sd</code>
+        — only the latter charges the memory stage with real D-cache traffic.
+      </p>
+
+      <div class="grounding-box lecture-segment-map">
+        <h3>How this lecture is structured</h3>
+        <p style="margin: 0">
+          Sub-topics first appear in
+          <a href="../../../curriculum/courses/CSE-090/lectures.md"><code>lectures.md</code> → Lecture 5</a>.
+          Segments <strong>A–D</strong>: building blocks → five-stage path → control → hazard preview; the worked section
+          compares RV64 <code>add</code> vs <code>ld</code> stage-by-stage.
+        </p>
+      </div>
+
+      <div id="c-warmup" class="lecture-warmup">
+        <h2>Start here — instruction journey</h2>
+
+        <h3 id="l5-seg-a">Segment A — Datapath building blocks</h3>
+        <h4 class="segment-subhead" id="l5-a1">A1 — PC, instruction memory, register file, ALU, data memory, muxes</h4>
+        <p>
+          The <strong>PC</strong> names the next instruction address; <strong>instruction memory</strong> (or I-cache
+          front end) supplies bits. The <strong>register file</strong> holds operands; the <strong>ALU</strong> combines
+          them; <strong>data memory</strong> satisfies explicit loads and stores. <strong>Muxes</strong> route immediates,
+          bypassed results, or PC+4 versus branch targets depending on opcode—every visible instruction is “just” those
+          pieces toggling under decode.
+        </p>
+        <h4 class="segment-subhead" id="l5-a2">A2 — Single-cycle, multi-cycle, and pipelined mental models</h4>
+        <p>
+          In a <strong>single-cycle</strong> machine, one clock finishes fetch through writeback—simple story, slow clock.
+          <strong>Multi-cycle</strong> reuses the ALU across micro-steps. <strong>Pipelining</strong> overlaps instructions in
+          the five stages below; Lecture 6 names the stalls that appear when overlap meets dependencies.
+        </p>
+
+        <h3 id="l5-seg-b">Segment B — Five-stage path</h3>
+        <h4 class="segment-subhead" id="l5-b1">B1 — Fetch, decode, execute, memory, writeback</h4>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 156" role="img" aria-labelledby="o5-fde-title">
+            <title id="o5-fde-title">Fetch decode execute memory writeback flow</title>
+            <defs>
+              <marker id="o5mk" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <polygon points="0 0, 8 4, 0 8" fill="var(--lecture-accent)" />
+              </marker>
+            </defs>
+            <rect x="20" y="48" width="100" height="52" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="136" y="48" width="100" height="52" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="252" y="48" width="100" height="52" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="368" y="48" width="100" height="52" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="484" y="48" width="100" height="52" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="600" y="56" width="68" height="44" rx="8" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <line x1="122" y1="74" x2="132" y2="74" stroke="var(--lecture-accent)" stroke-width="2" marker-end="url(#o5mk)" />
+            <line x1="238" y1="74" x2="248" y2="74" stroke="var(--lecture-accent)" stroke-width="2" marker-end="url(#o5mk)" />
+            <line x1="354" y1="74" x2="364" y2="74" stroke="var(--lecture-accent)" stroke-width="2" marker-end="url(#o5mk)" />
+            <line x1="470" y1="74" x2="480" y2="74" stroke="var(--lecture-accent)" stroke-width="2" marker-end="url(#o5mk)" />
+            <line x1="586" y1="74" x2="596" y2="74" stroke="var(--lecture-accent)" stroke-width="2" marker-end="url(#o5mk)" />
+            <g class="diagram-labels">
+              <text x="70" y="78" text-anchor="middle" fill="var(--color-text)" font-size="11">F</text>
+              <text x="186" y="78" text-anchor="middle" fill="var(--color-text)" font-size="11">D</text>
+              <text x="302" y="78" text-anchor="middle" fill="var(--color-text)" font-size="11">X</text>
+              <text x="418" y="78" text-anchor="middle" fill="var(--color-text)" font-size="11">M</text>
+              <text x="534" y="78" text-anchor="middle" fill="var(--color-text)" font-size="11">W</text>
+              <text x="634" y="80" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">RF</text>
+              <text x="340" y="28" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">one instruction’s path (idealized 5-stage)</text>
+              <text x="340" y="132" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">control signals select ALU op, mem rw, writeback dest</text>
+            </g>
+          </svg>
+          <figcaption>
+            Text labels use single letters inside boxes to avoid overlapping arrows; subtitles sit in margins.
+          </figcaption>
+        </figure>
+
+        <h4 class="segment-subhead" id="l5-b2">B2 — Immediate extension and register timing (concept)</h4>
+        <p>
+          Immediates are sliced from the instruction word and <strong>sign- or zero-extended</strong> in decode to ALU
+          width. The register file is read after decode stage registers settle; writeback commits at end of cycle—pipeline
+          registers between stages freeze those values so each instruction sees a consistent snapshot (until forwarding
+          complicates the picture in Lecture 6).
+        </p>
+
+        <div class="glossary" aria-label="glossary">
+          <h3>Mini-glossary</h3>
+          <dl>
+            <dt>Combinational vs sequential</dt>
+            <dd>Logic vs clocked registers—pipeline registers sit between stages when pipelined.</dd>
+            <dt>Micro-op</dt>
+            <dd>Some ISAs crack complex instructions into simpler internal ops—still implementation detail.</dd>
+          </dl>
+        </div>
+      </div>
+
+      <aside class="lecture-outline" aria-labelledby="outline-heading">
+        <h2 id="outline-heading">In this lecture (see <code>lectures.md</code> Lecture 5)</h2>
+        <ol>
+          <li>
+            <a href="#l5-seg-a"><span class="outline-seg">A</span> Datapath blocks</a>
+            <ul>
+              <li><a href="#l5-a1">A1</a> · <a href="#l5-a2">A2</a> timing models</li>
+            </ul>
+          </li>
+          <li>
+            <a href="#l5-seg-b"><span class="outline-seg">B</span> Five-stage path</a>
+            <ul>
+              <li><a href="#l5-b1">B1</a> stages · <a href="#l5-b2">B2</a> immediates / reg timing</li>
+            </ul>
+          </li>
+          <li>
+            <a href="#l5-seg-c"><span class="outline-seg">C</span> Control unit</a>
+            <ul>
+              <li><a href="#l5-c1">C1</a> opcode → signals · <a href="#l5-c2">C2</a> critical path</li>
+            </ul>
+          </li>
+          <li><a href="#c-alu">Decode practice — instruction families</a></li>
+          <li>
+            <a href="#l5-seg-d"><span class="outline-seg">D</span> Hazard preview</a>
+            <ul>
+              <li><a href="#l5-d1">D1</a> structural / RAW / control</li>
+            </ul>
+          </li>
+          <li><a href="#l5-worked">Worked walk — <code>add</code> vs <code>ld</code></a></li>
+          <li><a href="#c-myths">Misconceptions</a></li>
+          <li><a href="#c-recap">Recap</a></li>
+        </ol>
+      </aside>
+
+      <section id="c-ctrl" class="concept-section">
+        <h2 id="l5-seg-c">2. Segment C — Control unit</h2>
+
+        <h4 class="segment-subhead" id="l5-c1">C1 — Opcode → ALU op, memory read/write, register write, branch mux</h4>
+        <p>
+          Each cycle, control asserts mux selects (register vs immediate, ALU operation, memory write enable,
+          register write enable). Hardwired decode tables or microcode ROMs emit these bits from opcode/funct
+          fields.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 124" role="img" aria-labelledby="o5-ct-title">
+            <title id="o5-ct-title">Instruction bits fan out to control</title>
+            <rect x="40" y="40" width="160" height="56" rx="10" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="360" y="32" width="160" height="72" rx="10" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <defs>
+              <marker id="o5m2" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <polygon points="0 0, 8 4, 0 8" fill="var(--lecture-accent)" />
+              </marker>
+            </defs>
+            <line x1="202" y1="68" x2="356" y2="68" stroke="var(--lecture-accent)" stroke-width="2" marker-end="url(#o5m2)" />
+            <g class="diagram-labels">
+              <text x="120" y="72" text-anchor="middle" fill="var(--color-text)" font-size="12">Instruction reg</text>
+              <text x="440" y="58" text-anchor="middle" fill="var(--color-text)" font-size="11">ALUop</text>
+              <text x="440" y="76" text-anchor="middle" fill="var(--color-text)" font-size="11">MemRW</text>
+              <text x="440" y="94" text-anchor="middle" fill="var(--color-text)" font-size="11">RegWr</text>
+              <text x="280" y="112" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">decode is part of cycle budget</text>
+            </g>
+          </svg>
+          <figcaption>
+            Multi-cycle designs reuse hardware across steps; pipelining overlaps decode for instruction <em>i</em>
+            with execute for <em>i−1</em>.
+          </figcaption>
+        </figure>
+
+        <h4 class="segment-subhead" id="l5-c2">C2 — Critical path sets clock period (single-cycle designs)</h4>
+        <p>
+          In a single-cycle datapath the clock cannot tick faster than the slowest combinational bundle—often fetch +
+          decode + execute + memory + register setup—so GHz targets push designers toward pipelining or trimming logic.
+        </p>
+
+        <div class="checkpoint" role="region" aria-label="Checkpoint cycle">
+          <h3>Checkpoint — single-cycle period</h3>
+          <p>In a simplified single-cycle datapath, the clock period must exceed:</p>
+          <div class="btn-group">
+            <button class="btn" type="button" data-check="o5a" data-choice="wrong">Only one XOR gate delay</button>
+            <button class="btn btn-primary" type="button" data-check="o5a" data-choice="right">The longest combinational path touched in that design</button>
+            <button class="btn" type="button" data-check="o5a" data-choice="wrong">DRAM refresh interval</button>
+          </div>
+          <p class="feedback info visible" id="fb-o5a" style="margin-top: 0.75rem"></p>
+        </div>
+      </section>
+
+      <section id="c-alu" class="concept-section">
+        <h2>3. Decode practice — which stages activate?</h2>
+        <p>
+          Pick mnemonic families; see which datapath resources activate. Real decode is wider—this is a
+          classroom filter.
+        </p>
+        <div class="interactive-card" role="region" aria-labelledby="o5-alu-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="o5-alu-title">Instruction family → resources</h3>
+            <span class="interactive-badge">Buttons</span>
+          </div>
+          <div class="btn-group" style="flex-wrap: wrap">
+            <button type="button" class="btn" data-op="alu">Integer add (reg,reg)</button>
+            <button type="button" class="btn" data-op="load">Load word</button>
+            <button type="button" class="btn" data-op="branch">Conditional branch</button>
+          </div>
+          <p class="interactive-hint" id="o5-alu-out" aria-live="polite"></p>
+        </div>
+        <div class="checkpoint" role="region" aria-label="Checkpoint mem">
+          <h3>Checkpoint — memory stage</h3>
+          <p>Pure register-register add (no memory operand) uses the memory stage for:</p>
+          <div class="btn-group">
+            <button class="btn" type="button" data-check="o5b" data-choice="wrong">Always a full cache read</button>
+            <button class="btn btn-primary" type="button" data-check="o5b" data-choice="right">Often idle / bypass (ISA-dependent detail)</button>
+            <button class="btn" type="button" data-check="o5b" data-choice="wrong">Floating divide only</button>
+          </div>
+          <p class="feedback info visible" id="fb-o5b" style="margin-top: 0.75rem"></p>
+        </div>
+      </section>
+
+      <section id="c-haz" class="concept-section">
+        <h2 id="l5-seg-d">4. Segment D — Hazards (preview)</h2>
+
+        <h4 class="segment-subhead" id="l5-d1">D1 — Structural, data (RAW), control — forward to Lecture 6</h4>
+        <p>
+          <strong>Structural</strong> hazards need duplicate hardware or scheduling; <strong>data</strong> hazards (RAW
+          first) need forwarding or stalls; <strong>control</strong> hazards come from branches—Lecture 6 expands all three.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 580 108" role="img" aria-labelledby="o5-hz-title">
+            <title id="o5-hz-title">Three hazard classes</title>
+            <rect x="32" y="36" width="156" height="48" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="212" y="36" width="156" height="48" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="392" y="36" width="156" height="48" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <g class="diagram-labels">
+              <text x="110" y="64" text-anchor="middle" fill="var(--color-text)" font-size="12">Structural</text>
+              <text x="290" y="64" text-anchor="middle" fill="var(--color-text)" font-size="12">Data</text>
+              <text x="470" y="64" text-anchor="middle" fill="var(--color-text)" font-size="12">Control</text>
+              <text x="290" y="96" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">resource conflict · RAW/WAW/WAR · branches/jumps</text>
+            </g>
+          </svg>
+          <figcaption>
+            Unified naming helps when reading pipeline diagrams in architecture references.
+          </figcaption>
+        </figure>
+        <div class="interactive-card" role="region" aria-labelledby="o5-hz-quiz">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="o5-hz-quiz">Hazard quick match</h3>
+            <span class="interactive-badge">Self-check</span>
+          </div>
+          <p style="margin-top: 0">Two instructions need the register file write port same cycle:</p>
+          <div class="btn-group">
+            <button type="button" class="btn" id="o5-hw">Data hazard</button>
+            <button type="button" class="btn btn-primary" id="o5-hr">Structural hazard</button>
+          </div>
+          <p class="interactive-hint" id="o5-hf"></p>
+        </div>
+      </section>
+
+      <section id="l5-worked" class="concept-section" aria-labelledby="l5-worked-h">
+        <h2 id="l5-worked-h">5. Worked example — one RV64 <code>add</code> through five conceptual stages</h2>
+        <p>
+          Tie the textbook pipeline names to a concrete RV64 R-type instruction. Each row is what you’d narrate when
+          single-stepping in simulation—actual μarch may fuse stages on simple ops, but the responsibilities stay separable.
+        </p>
+        <pre class="asm-listing"><span class="cmt"># add rd, rs1, rs2 — example: add t0, t1, t2</span></pre>
+        <table class="exec-trace">
+          <thead>
+            <tr>
+              <th scope="col">Stage</th>
+              <th scope="col">What happens (single-cycle mental model)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>F — Fetch</td>
+              <td>Read 32-bit encoding at PC; advance PC ← PC+4 for sequential flow.</td>
+            </tr>
+            <tr>
+              <td>D — Decode</td>
+              <td>Opcode/funct3/funct7 → ALU selects ADD; read <code>t1</code>, <code>t2</code> from register file.</td>
+            </tr>
+            <tr>
+              <td>X — Execute</td>
+              <td>ALU forms sum of the two read values.</td>
+            </tr>
+            <tr>
+              <td>M — Memory</td>
+              <td>No data-memory traffic for pure register–register integer ops (stage often idle/bypassed).</td>
+            </tr>
+            <tr>
+              <td>W — Writeback</td>
+              <td>Write ALU result into <code>t0</code> on the rising edge that ends the cycle.</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <h3 id="l5-worked-b">B — Load doubleword <code>ld</code>: memory stage does real work</h3>
+        <p>
+          For <code>ld rd, imm(rs1)</code>, the ALU usually forms <strong>effective address</strong> = rs1 + imm in
+          <strong>X</strong>; <strong>M</strong> performs the aligned read from data cache / memory subsystem; sign-extension
+          of the loaded word to XLEN completes before <strong>W</strong> writes <code>rd</code>.
+        </p>
+        <pre class="asm-listing"><span class="cmt"># RV64 — load 64-bit value from memory</span>
+ld   t0, 8(sp)</pre>
+        <table class="exec-trace">
+          <thead>
+            <tr>
+              <th scope="col">Stage</th>
+              <th scope="col">Distinctive work vs <code>add</code></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>F / D</td>
+              <td>Same rhythm—fetch/decode immediate and registers.</td>
+            </tr>
+            <tr>
+              <td>X</td>
+              <td>Address generation (often add of base + imm); branch/compare logic idle.</td>
+            </tr>
+            <tr>
+              <td>M</td>
+              <td><strong>D-cache read</strong> at EA (aligned); miss stalls stretch effective latency beyond one cycle.</td>
+            </tr>
+            <tr>
+              <td>W</td>
+              <td>Write loaded value into <code>t0</code>—narrow loads extend according to signedness rule.</td>
+            </tr>
+          </tbody>
+        </table>
+        <p style="font-size: 0.9rem; color: var(--color-text-muted)">
+          Stores (<code>sd</code>) similarly activate <strong>M</strong> for a write; taken branches rewrite PC via the
+          branch mux—always follow your diagram’s legend for stage placement.
+        </p>
+      </section>
+
+      <section id="c-myths" class="concept-section">
+        <h2>6. Misconceptions</h2>
+        <div class="misconception-box" style="margin-top: 0">
+          <h3>“Decode is free.”</h3>
+          <p>Wide instruction formats and complex addressing expand decode delay and power.</p>
+        </div>
+        <div class="misconception-box">
+          <h3>“ALU work dominates every cycle.”</h3>
+          <p>Cache/TLB misses stretch effective latency far beyond one on-chip cycle.</p>
+        </div>
+      </section>
+
+      <section id="c-recap" class="lecture-recap">
+        <h2>7. Recap</h2>
+        <ul>
+          <li>Fetch/decode/execute/mem/writeback mental loop maps instructions to hardware actions.</li>
+          <li>Control translates opcode bits into mux/reg enables each cycle.</li>
+          <li>Single-cycle timing limited by longest path; hazards motivate pipelining tricks.</li>
+        </ul>
+        <p style="margin: 1rem 0 0; font-size: 0.9rem; color: var(--color-text-muted)">
+          Next: <a href="lecture-06.html">Lecture 6</a> — pipelining intro.
+        </p>
+      </section>
+
+      <nav class="lecture-pager" aria-label="Lecture navigation bottom">
+        <a href="lecture-04.html">← Lecture 4</a>
+        <span class="muted">Lecture 5</span>
+        <a href="lecture-06.html">Lecture 6 →</a>
+      </nav>
+
+      <footer class="lecture-footer">
+        <p>
+          <a href="../../../curriculum/courses/CSE-090/syllabus.md">CSE-090 syllabus</a>
+          ·
+          <a href="index.html">All web lectures</a>
+        </p>
+      </footer>
+    </main>
+
+    <script>
+      (function () {
+        function wireCheckpoint(id, ok, bad) {
+          var fb = document.getElementById("fb-" + id);
+          if (!fb) return;
+          document.querySelectorAll('[data-check="' + id + '"]').forEach(function (b) {
+            b.addEventListener("click", function () {
+              var good = b.getAttribute("data-choice") === "right";
+              fb.className = "feedback " + (good ? "success" : "info") + " visible";
+              fb.textContent = good ? ok : bad;
+            });
+          });
+        }
+        wireCheckpoint(
+          "o5a",
+          "Yes—critical path sets minimum clock period.",
+          "Include fetch, decode, execute, memory paths as designed."
+        );
+        wireCheckpoint(
+          "o5b",
+          "Reasonable—pure ALU ops may not need data memory access (pipeline still stages them).",
+          "Register ops may not touch data memory."
+        );
+
+        var map = {
+          alu: "Uses ALU + register file writeback; data memory idle for pure R-R ops (typical).",
+          load: "Uses address generation, data memory read, register writeback.",
+          branch: "Uses ALU/compare + PC mux; may skip register write depending on ISA."
+        };
+        document.querySelectorAll("[data-op]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            document.getElementById("o5-alu-out").textContent = map[btn.getAttribute("data-op")];
+          });
+        });
+
+        document.getElementById("o5-hr").addEventListener("click", function () {
+          document.getElementById("o5-hf").textContent =
+            "Structural—insufficient hardware ports / units for simultaneous needs.";
+          document.getElementById("o5-hf").style.color = "var(--color-success)";
+        });
+        document.getElementById("o5-hw").addEventListener("click", function () {
+          document.getElementById("o5-hf").textContent =
+            "RAW dependency is data hazard; port conflicts are structural.";
+          document.getElementById("o5-hf").style.color = "var(--color-warning)";
+        });
+      })();
+    </script>
+  </body>
+</html>

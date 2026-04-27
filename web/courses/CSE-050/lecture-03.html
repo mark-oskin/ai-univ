@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CSE-050 · Lecture 3 · Combinational blocks</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700&family=JetBrains+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../../styles/course-lecture.css" />
+    <style>
+      :root {
+        --lecture-accent: #06b6d4;
+      }
+    </style>
+  </head>
+  <body>
+    <a class="lecture-skip" href="#main">Skip to lesson content</a>
+    <header class="lecture-header">
+      <div class="lecture-header-inner">
+        <nav class="lecture-breadcrumb" aria-label="Breadcrumb">
+          <a href="../../../curriculum/course-catalog.md">Curriculum</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-050/syllabus.md">CSE-050</a>
+          · Lecture 3
+        </nav>
+        <div class="lecture-title-block">
+          <h1>Lecture 3 — Combinational building blocks: adders, muxes, decoders</h1>
+          <p class="lecture-meta">Digital Logic &amp; Design · Online · Interactive</p>
+        </div>
+      </div>
+    </header>
+    <main id="main" class="lecture-main">
+      <nav class="lecture-pager">
+        <a href="lecture-02.html">← L2</a>
+        <span class="muted">L3 / 10</span>
+        <a href="lecture-04.html">L4 →</a>
+      </nav>
+
+      <section class="lecture-spine" aria-labelledby="lecture-spine-3">
+        <h2 id="lecture-spine-3">Lecture spine</h2>
+        <p class="lecture-spine-source">
+          Mirrors the expanded outline in
+          <a href="../../../curriculum/courses/CSE-050/lectures.md"><code>CSE-050/lectures.md</code></a>
+          (<strong>Lecture 3</strong> — Combinational building blocks: adders, muxes, decoders).
+        </p>
+        <p class="lecture-builds-on">
+          <strong>Builds on:</strong> L2 (expressions + gates); L1 (delay exists). <em>Mini-bridge:</em> truth table → gate implementation.
+        </p>
+        <h3 class="teachable-lines-heading">Teachable lines (12)</h3>
+        <ol class="teachable-lines">
+          <li>Treat <strong>gates</strong> as typed icons with <strong>fan-in / fan-out</strong> vocabulary (qualitative)—delay grows with context even when abstracted away.</li>
+          <li>Construct <strong>half adder</strong> and <strong>full adder</strong> from specs; cascade into <strong>ripple-carry adder</strong>—identify <strong>critical path</strong> length grows with bit width (linear delay sketch).</li>
+          <li>Present <strong>carry-lookahead</strong> idea at block level: <strong>generate / propagate</strong> signals reduce depth at cost of wider fan-in logic—trade <strong>area vs delay</strong> (no full CLA derivation required in lecture; optional reading).</li>
+          <li>Define <strong>multiplexer</strong> as “<strong>k</strong>-bit select chooses one of <strong>2^n</strong> data inputs”; show <strong>tree</strong> construction for wide muxes.</li>
+          <li>Define <strong>demultiplexer</strong> / <strong>decoder</strong> roles: decoder as “minterm generator”; <strong>encoder</strong> / <strong>priority encoder</strong> compress first active line to binary.</li>
+          <li>Assemble a <strong>simple ALU slice</strong>: <strong>arithmetic</strong> (add/sub via xor + carry trick) + <strong>logic</strong> ops selected by mux; control bits as <strong>micro-op</strong> preview.</li>
+          <li>Design a <strong>magnitude comparator</strong> for small width from subtractor + sign/zero logic—reuse blocks instead of gates-from-scratch every time.</li>
+          <li>Compare metrics: <strong>gate count</strong>, <strong>logic depth</strong>, <strong>regularity</strong> (Ripple adder regular; CLA structure repetitive but wider).</li>
+          <li>Reinforce <strong>hierarchy</strong>: symbols hide interior—same discipline as functions in software.</li>
+          <li>Preview <strong>timing hazards</strong> when mux selects switch with skewed paths (pointer L4).</li>
+          <li>Exercise: 2-bit comparator or small ALU slice truth table → gates → sketch block diagram.</li>
+          <li>Transition message: combinational clouds will sit between <strong>registers</strong> once timing is formalized.</li>
+        </ol>
+      </section>
+
+      <p class="lead-in">
+        Small truth-table blocks become <strong>icons</strong>: full adders chain into ripple adders; muxes route data;
+        decoders activate one-of-<em>n</em> lines. Layer them like functions—then Lecture 4 adds <strong>time</strong>.
+      </p>
+
+      <div class="grounding-box lecture-segment-map">
+        <h3>How this lecture is structured</h3>
+        <p style="margin: 0">
+          Segments match <a href="../../../curriculum/courses/CSE-050/lectures.md"><code>lectures.md</code> → Lecture 3</a>.
+        </p>
+      </div>
+
+      <aside class="lecture-outline" aria-labelledby="outline-heading">
+        <h2 id="outline-heading">On this page</h2>
+        <ol>
+          <li><a href="#l3-a">Adders &amp; ripple delay</a></li>
+          <li><a href="#l3-b">Mux / decoder</a></li>
+          <li><a href="#l3-c">ALU slice</a></li>
+          <li><a href="#l3-recap">Recap</a></li>
+        </ol>
+      </aside>
+
+      <div class="lecture-warmup">
+        <h2 id="l3-a">Segment A — Adders</h2>
+        <p>
+          <strong>Half adder</strong>: sum = A⊕B, carry = AB. <strong>Full adder</strong> adds Cin. Ripple connects Cout→Cin:
+          worst-case delay grows <strong>linearly</strong> with width when carry propagates the long way.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 140" role="img" aria-labelledby="l3rip-title">
+            <title id="l3rip-title">Ripple-carry chain</title>
+            <g>
+              <rect x="40" y="48" width="72" height="44" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+              <text x="76" y="74" text-anchor="middle" fill="var(--color-text)" font-size="12">FA</text>
+              <rect x="132" y="48" width="72" height="44" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+              <text x="168" y="74" text-anchor="middle" fill="var(--color-text)" font-size="12">FA</text>
+              <text x="232" y="74" fill="var(--color-text-muted)" font-size="14">···</text>
+              <rect x="272" y="48" width="72" height="44" rx="8" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="2" />
+              <text x="308" y="74" text-anchor="middle" fill="var(--color-text)" font-size="12">FA</text>
+              <path d="M 112 70 L 128 70" stroke="var(--color-text-muted)" stroke-width="2" marker-end="url(#l3m)" />
+              <path d="M 204 70 L 264 70" stroke="var(--color-text-muted)" stroke-width="2" stroke-dasharray="4 4" />
+              <defs>
+                <marker id="l3m" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                  <polygon points="0 0, 8 4, 0 8" fill="var(--lecture-accent)" />
+                </marker>
+              </defs>
+            </g>
+            <g class="diagram-labels">
+              <text x="280" y="118" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">
+                Critical path often traverses every full adder — carry lookahead shortens depth (wider logic)
+              </text>
+            </g>
+          </svg>
+          <figcaption>Hierarchy: repeat one bit-slice design.</figcaption>
+        </figure>
+
+        <div class="interactive-card" role="region" aria-labelledby="l3-rip-title2">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="l3-rip-title2">Ripple delay model</h3>
+            <span class="interactive-badge">Slider</span>
+          </div>
+          <p style="margin-top: 0">
+            Assume each FA stage adds <strong>1 unit</strong> delay in the worst carry path. Wider adder ⇒ longer critical
+            path (first-order model).
+          </p>
+          <div class="slider-row">
+            <label for="l3-w">Bit width <span class="value-pill" id="l3-w-out">4</span></label>
+            <input type="range" id="l3-w" min="2" max="16" step="1" value="4" />
+          </div>
+          <p class="formula-live" id="l3-rip-out" aria-live="polite"></p>
+        </div>
+
+        <h2 id="l3-b">Segment B — Mux &amp; decoder</h2>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 130" role="img" aria-labelledby="l3mx-title">
+            <title id="l3mx-title">4-to-1 multiplexer</title>
+            <polygon
+              points="120,24 380,54 380,106 120,136"
+              fill="var(--color-surface-raised)"
+              stroke="var(--lecture-accent)"
+              stroke-width="2"
+            />
+            <text x="250" y="92" text-anchor="middle" fill="var(--color-text)" font-size="13">4:1 MUX</text>
+            <text x="80" y="56" fill="var(--color-text-muted)" font-size="11">I0–I3</text>
+            <text x="400" y="88" fill="var(--color-text-muted)" font-size="11">Y</text>
+            <text x="250" y="122" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">Sel chooses one input</text>
+          </svg>
+          <figcaption>A mux is routing; a decoder drives <strong>one-hot</strong> outputs—decoder + OR builds arbitrary logic.</figcaption>
+        </figure>
+
+        <div class="interactive-card" role="region" aria-labelledby="l3-muxsim-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="l3-muxsim-title">4:1 mux simulator</h3>
+            <span class="interactive-badge">Inputs</span>
+          </div>
+          <p style="margin-top: 0">Set data bits I0…I3 and select lines S1 S0 (0–3).</p>
+          <div class="btn-group" style="flex-wrap: wrap">
+            <span class="muted">I0</span><button type="button" class="btn" id="l3-i0">0</button>
+            <span class="muted">I1</span><button type="button" class="btn" id="l3-i1">0</button>
+            <span class="muted">I2</span><button type="button" class="btn" id="l3-i2">0</button>
+            <span class="muted">I3</span><button type="button" class="btn" id="l3-i3">0</button>
+          </div>
+          <div class="slider-row">
+            <label for="l3-sel">Select value <span class="value-pill" id="l3-sel-out">0</span></label>
+            <input type="range" id="l3-sel" min="0" max="3" step="1" value="0" />
+          </div>
+          <p class="formula-live" id="l3-mux-out" aria-live="polite"></p>
+        </div>
+
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 100" role="img" aria-labelledby="l3dec-title">
+            <title id="l3dec-title">Decoder to OR implements minterms</title>
+            <rect x="60" y="28" width="360" height="52" rx="10" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <text x="240" y="60" text-anchor="middle" fill="var(--color-text)" font-size="12">Decoder outputs feed OR plane (memory / PLA intuition)</text>
+          </svg>
+          <figcaption>Think “select row” then OR the rows you need for F.</figcaption>
+        </figure>
+
+        <h2 id="l3-c">Segment C — ALU slice (cartoon)</h2>
+        <p>
+          Control bits choose <strong>add</strong>, <strong>subtract</strong> (via complemented B + Cin), <strong>AND</strong>,
+          <strong>OR</strong>—each is a mux selecting which
+          logic cloud feeds the output (detailed ALUs add flags: zero, carry, overflow—later courses).
+        </p>
+        <div class="interactive-card" role="region" aria-labelledby="l3-alu-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="l3-alu-title">Pick the micro-op</h3>
+            <span class="interactive-badge">Conceptual</span>
+          </div>
+          <p style="margin-top: 0">A=5, B=3 (unsigned 4-bit mental math). Which op yields 8?</p>
+          <div class="btn-group">
+            <button type="button" class="btn btn-primary" data-alu="add">ADD</button>
+            <button type="button" class="btn" data-alu="sub">SUB</button>
+            <button type="button" class="btn" data-alu="and">AND</button>
+          </div>
+          <p class="interactive-hint" id="l3-alu-fb" aria-live="polite"></p>
+        </div>
+
+        <div class="checkpoint" role="region" aria-label="Hierarchy">
+          <h3>Checkpoint</h3>
+          <p>Why hierarchy (black boxes) matters for large designs:</p>
+          <div class="btn-group">
+            <button type="button" class="btn btn-primary" data-check="l3h" data-choice="right">
+              Interface + reuse + team parallel work
+            </button>
+            <button type="button" class="btn" data-check="l3h" data-choice="wrong">It eliminates propagation delay</button>
+          </div>
+          <p class="feedback info visible" id="fb-l3h" style="margin-top: 0.75rem"></p>
+        </div>
+      </div>
+
+      <section id="l3-recap" class="lecture-recap">
+        <h2>Misconceptions &amp; recap</h2>
+        <div class="misconception-box" style="margin-top: 0">
+          <h3>“More gates ⇒ slower.”</h3>
+          <p>Depth matters more than raw gate count; lookahead trades area for shorter logic depth.</p>
+        </div>
+        <ul style="margin-top: 1rem">
+          <li>Ripple adder: simple, linear worst-case delay.</li>
+          <li>Mux selects data; decoder expands minterms.</li>
+          <li>Next: timing—same Boolean, different transients.</li>
+        </ul>
+        <p style="margin: 1rem 0 0; font-size: 0.9rem; color: var(--color-text-muted)">
+          Next: <a href="lecture-04.html">Lecture 4</a> — timing &amp; hazards.
+        </p>
+      </section>
+
+      <nav class="lecture-pager">
+        <a href="lecture-02.html">← L2</a>
+        <a href="lecture-04.html">L4 →</a>
+      </nav>
+      <footer class="lecture-footer">
+        <p><a href="index.html">all lectures</a></p>
+      </footer>
+    </main>
+    <script>
+      (function () {
+        function wireCheckpoint(id, ok, bad) {
+          var fb = document.getElementById("fb-" + id);
+          if (!fb) return;
+          document.querySelectorAll('[data-check="' + id + '"]').forEach(function (b) {
+            b.addEventListener("click", function () {
+              var good = b.getAttribute("data-choice") === "right";
+              fb.className = "feedback " + (good ? "success" : "info") + " visible";
+              fb.textContent = good ? ok : bad;
+            });
+          });
+        }
+        wireCheckpoint(
+          "l3h",
+          "Yes — hide internals, document ports, reuse verified blocks.",
+          "Delay still exists inside the box."
+        );
+
+        var w = document.getElementById("l3-w");
+        var wo = document.getElementById("l3-w-out");
+        var ro = document.getElementById("l3-rip-out");
+        function updRip() {
+          var n = parseInt(w.value, 10);
+          wo.textContent = String(n);
+          ro.textContent = "Worst-case ripple path ≈ " + n + " × (FA delay) — qualitative model.";
+        }
+        w.addEventListener("input", updRip);
+        updRip();
+
+        var iv = [0, 0, 0, 0];
+        ["l3-i0", "l3-i1", "l3-i2", "l3-i3"].forEach(function (id, i) {
+          document.getElementById(id).addEventListener("click", function () {
+            iv[i] = iv[i] ? 0 : 1;
+            document.getElementById(id).textContent = iv[i] ? "1" : "0";
+            document.getElementById(id).className = "btn" + (iv[i] ? " btn-primary" : "");
+            updMux();
+          });
+        });
+        var sel = document.getElementById("l3-sel");
+        var selOut = document.getElementById("l3-sel-out");
+        function updMux() {
+          var s = parseInt(sel.value, 10);
+          selOut.textContent = String(s);
+          var y = iv[s];
+          document.getElementById("l3-mux-out").textContent = "Y = " + y + " (selected I" + s + ").";
+        }
+        sel.addEventListener("input", updMux);
+        updMux();
+
+        document.querySelectorAll("[data-alu]").forEach(function (b) {
+          b.addEventListener("click", function () {
+            var op = b.getAttribute("data-alu");
+            var ok = op === "add";
+            document.getElementById("l3-alu-fb").textContent = ok
+              ? "5 + 3 = 8 — mux would steer the adder output."
+              : "Try the op that combines A and B by unsigned add.";
+          });
+        });
+      })();
+    </script>
+  </body>
+</html>

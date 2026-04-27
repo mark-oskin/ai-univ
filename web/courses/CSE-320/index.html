@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CSE-320 · Interactive web lectures</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700&family=JetBrains+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../../styles/course-lecture.css" />
+    <style>
+      :root {
+        --lecture-accent: #7dd3fc;
+      }
+      .index-list {
+        list-style: none;
+        padding: 0;
+        margin: 1.5rem 0 0;
+      }
+      .index-list li {
+        margin-bottom: 0.65rem;
+      }
+      .index-list a {
+        font-weight: 600;
+      }
+      .index-list span {
+        color: var(--color-text-muted);
+        font-size: 0.9rem;
+        margin-left: 0.35rem;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="lecture-header">
+      <div class="lecture-header-inner">
+        <nav class="lecture-breadcrumb" aria-label="Breadcrumb">
+          <a href="../../../curriculum/course-catalog.md">Curriculum</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-320/syllabus.md">CSE-320</a>
+          · Web lectures
+        </nav>
+        <div class="lecture-title-block">
+          <h1>CSE-320 — Interactive lectures</h1>
+          <p class="lecture-meta">
+            Shared styles: <code>web/styles/course-lecture.css</code>
+          </p>
+        </div>
+      </div>
+    </header>
+    <main class="lecture-main">
+      <p style="color: var(--color-text-muted)">
+        Open each lecture in the browser (static HTML + CSS + JS). Prev/next links connect the sequence.
+        The sequence is paced for students who know <strong>introductory C</strong> (variables, arrays,
+        loops, pointers) and <strong>little else</strong> about processors—assembly, circuits, and OS
+        internals are introduced when needed, not assumed up front.
+      </p>
+      <p style="color: var(--color-text-muted); margin-top: 0.75rem">
+        Every lecture starts with a <strong>Lecture spine</strong> synced from
+        <code>curriculum/courses/CSE-320/lectures.md</code> (<strong>Builds on</strong> +
+        <strong>Teachable lines</strong>), then long-form explanations and interactives.
+      </p>
+      <p style="color: var(--color-text-muted); margin-top: 0.75rem">
+        Every page continues with a <strong>“Start here”</strong> box; many also include a short
+        <strong>grounding</strong> note on prerequisites. Later sections add <strong>mini-glossaries</strong>,
+        in-page <strong>checkpoints</strong>, and closing <strong>misconceptions + recap</strong> for
+        self-paced review.
+      </p>
+      <ul class="index-list">
+        <li><a href="lecture-01.html">Lecture 1</a> <span>— Architecture vs microarchitecture</span></li>
+        <li><a href="lecture-02.html">Lecture 2</a> <span>— Deep pipelines and hazards</span></li>
+        <li><a href="lecture-03.html">Lecture 3</a> <span>— Branch prediction</span></li>
+        <li><a href="lecture-04.html">Lecture 4</a> <span>— Out-of-order execution</span></li>
+        <li><a href="lecture-05.html">Lecture 5</a> <span>— Memory hierarchy</span></li>
+        <li><a href="lecture-06.html">Lecture 6</a> <span>— Cache coherence</span></li>
+        <li><a href="lecture-07.html">Lecture 7</a> <span>— Parallelism models</span></li>
+        <li><a href="lecture-08.html">Lecture 8</a> <span>— Power and efficiency</span></li>
+        <li><a href="lecture-09.html">Lecture 9</a> <span>— Architecture and security</span></li>
+        <li><a href="lecture-10.html">Lecture 10</a> <span>— Co-design case studies</span></li>
+      </ul>
+    </main>
+  </body>
+</html>

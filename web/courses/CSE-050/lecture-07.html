@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CSE-050 · Lecture 7 · Datapath + control</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700&family=JetBrains+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../../styles/course-lecture.css" />
+    <style>
+      :root {
+        --lecture-accent: #06b6d4;
+      }
+    </style>
+  </head>
+  <body>
+    <a class="lecture-skip" href="#main">Skip to lesson content</a>
+    <header class="lecture-header">
+      <div class="lecture-header-inner">
+        <nav class="lecture-breadcrumb" aria-label="Breadcrumb">
+          <a href="../../../curriculum/course-catalog.md">Curriculum</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-050/syllabus.md">CSE-050</a>
+          · Lecture 7
+        </nav>
+        <div class="lecture-title-block">
+          <h1>Lecture 7 — Datapath + control: partitioning a digital system</h1>
+          <p class="lecture-meta">Digital Logic &amp; Design · Online · Interactive</p>
+        </div>
+      </div>
+    </header>
+    <main id="main" class="lecture-main">
+      <nav class="lecture-pager">
+        <a href="lecture-06.html">← L6</a>
+        <span class="muted">L7 / 10</span>
+        <a href="lecture-08.html">L8 →</a>
+      </nav>
+
+      <section class="lecture-spine" aria-labelledby="lecture-spine-7">
+        <h2 id="lecture-spine-7">Lecture spine</h2>
+        <p class="lecture-spine-source">
+          Mirrors the expanded outline in
+          <a href="../../../curriculum/courses/CSE-050/lectures.md"><code>CSE-050/lectures.md</code></a>
+          (<strong>Lecture 7</strong> — Datapath + control: partitioning a digital system).
+        </p>
+        <p class="lecture-builds-on">
+          <strong>Builds on:</strong> L3 (ALU/mux/datapath blocks); L6 (FSM as controller). <em>Mini-bridge:</em> separate <strong>what computes</strong> from <strong>who decides next op</strong>.
+        </p>
+        <h3 class="teachable-lines-heading">Teachable lines (12)</h3>
+        <ol class="teachable-lines">
+          <li>Partition systems into <strong>datapath</strong> (muxes, ALU, registers, buses) vs <strong>controller</strong> (FSM / microprogram) communicating via <strong>status</strong> and <strong>control signals</strong>.</li>
+          <li>Define a <strong>control word</strong>: bit fields that select ALU operation, mux sources, register enables each cycle—like <strong>micro-op fields</strong>.</li>
+          <li>Contrast <strong>hardwired control</strong> (random logic / PLA style) vs <strong>microprogrammed control</strong> (wide microstore, flexible dispatch)—flexibility vs speed/area.</li>
+          <li>Sketch a <strong>single-cycle “toy processor”</strong>: fetch/decode abstracted; opcode → control bits fanout—shows <strong>why everything meets in one long combinational blob</strong> before register update (preview only).</li>
+          <li>Explain <strong>why pipelining</strong> (<code>CSE-090</code>) breaks the single blob into staged registers—digital timing + throughput story.</li>
+          <li>Annotate <strong>multi-cycle</strong> datapath timing qualitatively: reuse ALU across cycles by muxing <strong>time-multiplexed</strong> resources.</li>
+          <li>Discuss <strong>verification</strong>: check <strong>sequences</strong> of control words against specs; random corners hit <strong>illegal control</strong> combinations—assertions in SVA optional shout-out.</li>
+          <li>Exercise: draw control signals for a <strong>shift-and-add multiplier</strong> iterative algorithm over N cycles—table of states × controls.</li>
+          <li>Reinforce <strong>documentation</strong>: block interfaces + timing protocol between controller and datapath like API docs.</li>
+          <li>Misconceptions: “Controller is software running on CPU inside our CPU”—avoid cartoon confusion; distinguish <strong>hardware FSM</strong> from <strong>ISA execution</strong>.</li>
+          <li>Ethics pointer: side channels often exploit <strong>datapath observable timing</strong>—<code>CSE-240</code> teaser.</li>
+          <li>Bridge explicitly to Lecture 8: <strong>need simulation</strong> for multi-signal timelines.</li>
+        </ol>
+      </section>
+
+      <p class="lead-in">
+        Split <strong>datapath</strong> (muxes, ALU, registers, buses) from <strong>controller</strong> (FSM or microcode).
+        Each cycle issues a <strong>control word</strong> — the same organizing idea instruction decode uses in
+        <code>CSE-090</code>.
+      </p>
+
+      <aside class="lecture-outline" aria-labelledby="outline-heading">
+        <h2 id="outline-heading">On this page</h2>
+        <ol>
+          <li><a href="#l7-a">Partition diagram</a></li>
+          <li><a href="#l7-b">Control word lab</a></li>
+          <li><a href="#l7-c">Hardwired vs microprogrammed</a></li>
+          <li><a href="#l7-recap">Recap</a></li>
+        </ol>
+      </aside>
+
+      <div class="lecture-warmup">
+        <h2 id="l7-a">Datapath vs controller</h2>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 220" role="img" aria-labelledby="l7dp-title">
+            <title id="l7dp-title">Status and control buses</title>
+            <rect x="80" y="40" width="400" height="80" rx="12" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <text x="280" y="85" text-anchor="middle" fill="var(--color-text)" font-size="14">Datapath (ALU, mux, regs)</text>
+            <rect x="140" y="140" width="280" height="56" rx="12" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <text x="280" y="172" text-anchor="middle" fill="var(--color-text)" font-size="13">Controller FSM</text>
+            <path d="M 280 120 L 280 136" stroke="var(--color-text-muted)" stroke-width="2" marker-end="url(#l7ar)" />
+            <path d="M 200 176 L 120 120" stroke="var(--color-text-muted)" stroke-width="1.5" stroke-dasharray="4 3" />
+            <text x="96" y="148" fill="var(--color-text-muted)" font-size="10">status</text>
+            <defs>
+              <marker id="l7ar" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <polygon points="0 0, 8 4, 0 8" fill="var(--lecture-accent)" />
+              </marker>
+            </defs>
+          </svg>
+          <figcaption>Controller watches flags; datapath executes selected ops.</figcaption>
+        </figure>
+
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 100" role="img" aria-labelledby="l7pipe-title">
+            <title id="l7pipe-title">Single-cycle vs pipelined preview</title>
+            <rect x="60" y="34" width="160" height="44" rx="10" fill="var(--color-surface-raised)" stroke="var(--color-border)" stroke-width="1.5" />
+            <text x="140" y="62" text-anchor="middle" fill="var(--color-text)" font-size="12">One long cycle</text>
+            <text x="260" y="62" fill="var(--color-text-muted)" font-size="18">→</text>
+            <rect x="300" y="26" width="160" height="60" rx="10" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <text x="380" y="52" text-anchor="middle" fill="var(--color-text)" font-size="11">Pipeline registers</text>
+            <text x="380" y="72" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">CSE-090 depth</text>
+          </svg>
+          <figcaption>Pipelining chops timing paths—digital structure lesson carries straight to ISA execution.</figcaption>
+        </figure>
+
+        <h2 id="l7-b">Control word lab (toy)</h2>
+        <div class="interactive-card" role="region" aria-labelledby="l7-cw-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="l7-cw-title">Select ALU op + mux source</h3>
+            <span class="interactive-badge">Checklist</span>
+          </div>
+          <p style="margin-top: 0">
+            <label><input type="checkbox" id="l7-alu-add" checked /> ALU = add</label><br />
+            <label><input type="checkbox" id="l7-mux-a" checked /> Bus A from register file port 1</label><br />
+            <label><input type="checkbox" id="l7-mux-im" /> Use immediate instead (hypothetical)</label>
+          </p>
+          <p class="formula-live" id="l7-cw-out" aria-live="polite"></p>
+          <button type="button" class="btn" id="l7-cw-apply">Compose description</button>
+        </div>
+
+        <h2 id="l7-c">Hardwired vs microprogrammed</h2>
+        <table class="exec-trace">
+          <thead>
+            <tr>
+              <th>Style</th>
+              <th>Pros</th>
+              <th>Cons</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Hardwired</td>
+              <td>Often faster; dedicated random logic / PLA</td>
+              <td>Harder late opcode changes</td>
+            </tr>
+            <tr>
+              <td>Microprogrammed</td>
+              <td>Flexible dispatch; wide control store</td>
+              <td>Extra level of interpretation</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div class="checkpoint" role="region" aria-label="Verification">
+          <h3>Checkpoint</h3>
+          <p>Why verify controller+datapath with cycle-accurate tests?</p>
+          <div class="btn-group">
+            <button type="button" class="btn btn-primary" data-check="l7v" data-choice="right">
+              Bugs show up in sequences / illegal control combos
+            </button>
+            <button type="button" class="btn" data-check="l7v" data-choice="wrong">Truth tables of ALU alone suffice</button>
+          </div>
+          <p class="feedback info visible" id="fb-l7v" style="margin-top: 0.75rem"></p>
+        </div>
+      </div>
+
+      <section id="l7-recap" class="lecture-recap">
+        <h2>Recap</h2>
+        <ul>
+          <li>Partition responsibilities; document control/STATUS contracts.</li>
+          <li>Microstore is still an FSM—just wide micro-words.</li>
+          <li>Next: express this in HDL and simulators.</li>
+        </ul>
+        <p style="margin: 1rem 0 0; font-size: 0.9rem; color: var(--color-text-muted)">
+          Next: <a href="lecture-08.html">Lecture 8</a> — HDL I.
+        </p>
+      </section>
+
+      <nav class="lecture-pager">
+        <a href="lecture-06.html">← L6</a>
+        <a href="lecture-08.html">L8 →</a>
+      </nav>
+      <footer class="lecture-footer">
+        <p><a href="index.html">all lectures</a></p>
+      </footer>
+    </main>
+    <script>
+      (function () {
+        function wireCheckpoint(id, ok, bad) {
+          var fb = document.getElementById("fb-" + id);
+          if (!fb) return;
+          document.querySelectorAll('[data-check="' + id + '"]').forEach(function (b) {
+            b.addEventListener("click", function () {
+              var good = b.getAttribute("data-choice") === "right";
+              fb.className = "feedback " + (good ? "success" : "info") + " visible";
+              fb.textContent = good ? ok : bad;
+            });
+          });
+        }
+        wireCheckpoint(
+          "l7v",
+          "Temporal integration matters — control sequences matter.",
+          "Combinational pieces need timed orchestration."
+        );
+
+        function cwText() {
+          var parts = [];
+          if (document.getElementById("l7-alu-add").checked) parts.push("ALU performs ADD");
+          if (document.getElementById("l7-mux-a").checked) parts.push("operand A from RF port 1");
+          if (document.getElementById("l7-mux-im").checked) parts.push("immediate mux overrides A");
+          document.getElementById("l7-cw-out").textContent =
+            parts.length === 0 ? "No ops selected." : "Control intent: " + parts.join("; ") + ".";
+        }
+        ["l7-alu-add", "l7-mux-a", "l7-mux-im"].forEach(function (id) {
+          document.getElementById(id).addEventListener("change", cwText);
+        });
+        document.getElementById("l7-cw-apply").addEventListener("click", cwText);
+        cwText();
+      })();
+    </script>
+  </body>
+</html>

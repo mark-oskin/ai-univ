@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CSE-090 · Lecture 7 · Memory hierarchy</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700&family=JetBrains+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../../styles/course-lecture.css" />
+    <style>
+      :root {
+        --lecture-accent: #fbbf24;
+      }
+    </style>
+  </head>
+  <body>
+    <a class="lecture-skip" href="#main">Skip to lesson content</a>
+
+    <header class="lecture-header">
+      <div class="lecture-header-inner">
+        <nav class="lecture-breadcrumb" aria-label="Breadcrumb">
+          <a href="../../../curriculum/course-catalog.md">Curriculum</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-090/syllabus.md">CSE-090</a>
+          · Lecture 7
+        </nav>
+        <div class="lecture-title-block">
+          <h1>Lecture 7 — Memory hierarchy</h1>
+          <p class="lecture-meta">Computer Organization &amp; Assembly · Online · Interactive</p>
+        </div>
+      </div>
+    </header>
+
+    <main id="main" class="lecture-main">
+      <nav class="lecture-pager" aria-label="Lecture navigation">
+        <a href="lecture-06.html">← Lecture 6</a>
+        <span class="muted">CSE-090 · L7 / 10</span>
+        <a href="lecture-08.html">Lecture 8 →</a>
+      </nav>
+
+                                                                                          <section class="lecture-spine" aria-labelledby="lecture-spine-7">
+        <h2 id="lecture-spine-7">Lecture spine</h2>
+        <p class="lecture-spine-source">
+          Mirrors the expanded outline in
+          <a href="../../../curriculum/courses/CSE-090/lectures.md"><code>CSE-090/lectures.md</code></a>
+          (<strong>Lecture 7</strong> — Memory hierarchy).
+        </p>
+        <p class="lecture-builds-on">
+          <strong>Builds on:</strong> L5–6 (memory stage, stalls); L1 (CPI factors).
+        </p>
+        <h3 class="teachable-lines-heading">Teachable lines (9)</h3>
+        <ol class="teachable-lines">
+          <li>Motivate <strong>latency vs capacity</strong> tradeoffs in a layered hierarchy.</li>
+          <li>Define <strong>temporal</strong> and <strong>spatial</strong> locality with concrete access patterns.</li>
+          <li>Explain <strong>cache line</strong> and <strong>tag/index/offset</strong> address decomposition (high level).</li>
+          <li>Contrast <strong>direct-mapped</strong> vs <strong>set-associative</strong> conflict behavior.</li>
+          <li>Classify <strong>compulsory / capacity / conflict</strong> misses and levers for each.</li>
+          <li>Apply <strong>AMAT</strong> and sensitivity to hit time, miss rate, penalty.</li>
+          <li>Relate <strong>stride, working set, prefetch</strong> to observed miss behavior; note pointer chasing limits.</li>
+          <li>Compute <strong>AMAT</strong> numerically from toy <strong>t_hit</strong>, <strong>miss rate</strong>, <strong>penalty</strong>—state which knob helps which workload.</li>
+          <li>Tie <strong>`lw`/`ld`</strong> effective address bits to tag/index/offset <strong>after</strong> translation (conceptual ordering).</li>
+        </ol>
+      </section>
+
+      <p class="lead-in">
+        CPUs hide DRAM latency using <strong>caches</strong>. Programs with <strong>spatial</strong> and
+        <strong>temporal locality</strong> see low miss rates; hostile patterns pay
+        <strong>miss penalties</strong>. Average memory access time ties hits and misses together via AMAT.
+        Every <strong><code>lw</code>/<code>ld</code></strong> from a cold array walks those stages—your loops translate to
+        streams of loads whose addresses decide conflict vs capacity misses.
+      </p>
+
+      <div class="grounding-box lecture-segment-map">
+        <h3>How this lecture is structured</h3>
+        <p style="margin: 0">
+          Sub-topics first appear in
+          <a href="../../../curriculum/courses/CSE-090/lectures.md"><code>lectures.md</code> → Lecture 7</a>.
+          Segments <strong>A–E</strong>: locality motivation → cache geometry → miss classes → AMAT (with numeric examples) →
+          program interaction → worked address split for loads.
+        </p>
+      </div>
+
+      <div id="c-warmup" class="lecture-warmup">
+        <h2>Start here — hierarchy snapshot</h2>
+
+        <h3 id="l7-seg-a">Segment A — Why hierarchy</h3>
+        <h4 class="segment-subhead" id="l7-a1">A1 — Latency vs capacity tradeoff</h4>
+        <p>
+          Faster storage costs area and power; CPUs stage a <strong>hierarchy</strong> so common data sits in small
+          fast structures (L1) while bulk lives in larger slower levels. The pyramid diagram is qualitative—real ratios
+          between L1 hit time and DRAM often exceed 200× while capacity spans orders of magnitude.
+        </p>
+
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 180" role="img" aria-labelledby="o7-py-title">
+            <title id="o7-py-title">latency vs capacity schematic</title>
+            <polygon points="260,24 400,164 120,164" fill="var(--color-bg)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <line x1="200" y1="104" x2="320" y2="104" stroke="var(--color-border)" stroke-width="1.5" />
+            <line x1="170" y1="134" x2="350" y2="134" stroke="var(--color-border)" stroke-width="1.5" />
+            <g class="diagram-labels">
+              <text x="260" y="84" text-anchor="middle" fill="var(--color-text)" font-size="13">L1</text>
+              <text x="260" y="124" text-anchor="middle" fill="var(--color-text)" font-size="13">Last-level cache</text>
+              <text x="260" y="156" text-anchor="middle" fill="var(--color-text)" font-size="13">DRAM</text>
+              <text x="260" y="176" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">faster/smaller near apex</text>
+            </g>
+          </svg>
+          <figcaption>
+            Not to scale—latency ratios often exceed capacity ratios dramatically.
+          </figcaption>
+        </figure>
+
+        <h4 class="segment-subhead" id="l7-a2">A2 — Temporal and spatial locality</h4>
+        <p>
+          <strong>Temporal</strong> reuse hits the same address soon (counters, hot variables). <strong>Spatial</strong>
+          locality uses adjacent addresses soon after one another—cache lines exploit this by fetching a block around each
+          touch. Irregular pointer chasing defeats both.
+        </p>
+
+        <div class="glossary" aria-label="glossary">
+          <h3>Mini-glossary</h3>
+          <dl>
+            <dt>Line / block</dt>
+            <dd>Unit of cache transfer—spatial locality pulls neighbors into the same line.</dd>
+            <dt>Associativity</dt>
+            <dd>Ways per set—higher reduces conflict misses, costs area/power.</dd>
+            <dt>Compulsory / capacity / conflict</dt>
+            <dd>First touch; working set larger than cache; mapping collisions.</dd>
+          </dl>
+        </div>
+
+        <div class="checkpoint" role="region" aria-label="Checkpoint locality">
+          <h3>Checkpoint — streaming array scan</h3>
+          <p>Sequential row-major sum of a large <code>double</code> array exhibits strong:</p>
+          <div class="btn-group">
+            <button class="btn btn-primary" type="button" data-check="o7a" data-choice="right">Spatial locality (often temporal if reused)</button>
+            <button class="btn" type="button" data-check="o7a" data-choice="wrong">No locality</button>
+            <button class="btn" type="button" data-check="o7a" data-choice="wrong">Only temporal locality</button>
+          </div>
+          <p class="feedback info visible" id="fb-o7a" style="margin-top: 0.75rem"></p>
+        </div>
+      </div>
+
+      <aside class="lecture-outline" aria-labelledby="outline-heading">
+        <h2 id="outline-heading">In this lecture (see <code>lectures.md</code> Lecture 7)</h2>
+        <ol>
+          <li>
+            <a href="#l7-seg-a"><span class="outline-seg">A</span> Why hierarchy</a>
+            <ul>
+              <li><a href="#l7-a1">A1</a> latency/capacity · <a href="#l7-a2">A2</a> locality</li>
+            </ul>
+          </li>
+          <li>
+            <a href="#l7-seg-b"><span class="outline-seg">B</span> Cache basics</a>
+            <ul>
+              <li><a href="#l7-b1">B1</a> line / tag-index-offset · <a href="#l7-b2">B2</a> mapping &amp; conflict</li>
+            </ul>
+          </li>
+          <li>
+            <a href="#l7-seg-c"><span class="outline-seg">C</span> Misses</a>
+            <ul>
+              <li><a href="#l7-c1">C1</a> compulsory · capacity · conflict</li>
+            </ul>
+          </li>
+          <li>
+            <a href="#l7-seg-d"><span class="outline-seg">D</span> AMAT</a>
+            <ul>
+              <li><a href="#l7-d1">D1</a> sensitivity · <a href="#l7-amat-worked">numeric scenarios</a></li>
+            </ul>
+          </li>
+          <li>
+            <a href="#l7-seg-e"><span class="outline-seg">E</span> Program interaction</a>
+            <ul>
+              <li><a href="#l7-e1">E1</a> stride · working set · prefetch</li>
+            </ul>
+          </li>
+          <li><a href="#l7-worked">Worked address split + load</a></li>
+          <li><a href="#c-myths">Misconceptions</a></li>
+          <li><a href="#c-recap">Recap</a></li>
+        </ol>
+      </aside>
+
+      <section id="c-basic" class="concept-section">
+        <h2 id="l7-seg-b">2. Segment B — Cache basics</h2>
+
+        <h4 class="segment-subhead" id="l7-b1">B1 — Line (block); tag, index, offset decomposition</h4>
+        <p>
+          Addresses split into <strong>offset</strong> bits inside a cache line, <strong>index</strong> bits selecting a
+          set, and <strong>tag</strong> bits checked against stored metadata to confirm the line is the right one. Hardware
+          compares tags in parallel within a set when associativity &gt; 1.
+        </p>
+
+        <h4 class="segment-subhead" id="l7-b2">B2 — Direct-mapped vs set-associative conflict behavior</h4>
+        <p>
+          <strong>Direct-mapped</strong>: one slot per index—distinct blocks that share an index fight (conflict misses).
+          <strong>Set-associative</strong> caches offer several ways per set so more distinct blocks can coexist without
+          evicting each other until the set fills.
+        </p>
+      </section>
+
+      <section id="c-miss" class="concept-section">
+        <h2 id="l7-seg-c">3. Segment C — Classify misses</h2>
+
+        <h4 class="segment-subhead" id="l7-c1">C1 — Compulsory, capacity, conflict</h4>
+        <p>
+          <strong>Compulsory</strong>: first touch of a block. <strong>Capacity</strong>: working set exceeds
+          cache size. <strong>Conflict</strong>: too many distinct blocks map to the same set (direct-mapped
+          pathology).
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 104" role="img" aria-labelledby="o7-m3-title">
+            <title id="o7-m3-title">Three miss categories</title>
+            <rect x="40" y="36" width="160" height="48" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="220" y="36" width="160" height="48" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="400" y="36" width="160" height="48" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <g class="diagram-labels">
+              <text x="120" y="64" text-anchor="middle" fill="var(--color-text)" font-size="12">Compulsory</text>
+              <text x="300" y="64" text-anchor="middle" fill="var(--color-text)" font-size="12">Capacity</text>
+              <text x="480" y="64" text-anchor="middle" fill="var(--color-text)" font-size="12">Conflict</text>
+              <text x="300" y="92" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">fix: prefetch / bigger cache / higher associativity</text>
+            </g>
+          </svg>
+          <figcaption>
+            Profilers + simulation identify which bucket dominates before “buy more cache.”
+          </figcaption>
+        </figure>
+        <div class="checkpoint" role="region" aria-label="Checkpoint conflict">
+          <h3>Checkpoint — ping-pong pattern</h3>
+          <p>Two arrays map to the same direct-mapped set and thrash—primarily:</p>
+          <div class="btn-group">
+            <button class="btn" type="button" data-check="o7b" data-choice="wrong">Capacity miss only</button>
+            <button class="btn btn-primary" type="button" data-check="o7b" data-choice="right">Conflict (mapping) behavior</button>
+            <button class="btn" type="button" data-check="o7b" data-choice="wrong">Compulsory cold start</button>
+          </div>
+          <p class="feedback info visible" id="fb-o7b" style="margin-top: 0.75rem"></p>
+        </div>
+      </section>
+
+      <section id="c-amat" class="concept-section">
+        <h2 id="l7-seg-d">4. Segment D — Average memory access time (AMAT)</h2>
+
+        <h4 class="segment-subhead" id="l7-d1">D1 — AMAT = hit time + miss rate × penalty</h4>
+        <p>
+          Improve performance by trimming hit latency, lowering miss rate (better locality, prefetch), or shortening miss
+          penalty (faster DRAM, closer LLC). Profile which term dominates before chasing the wrong lever.
+        </p>
+
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 580 96" role="img" aria-labelledby="o7-amat-title">
+            <title id="o7-amat-title">AMAT</title>
+            <rect x="24" y="32" width="128" height="44" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="168" y="32" width="128" height="44" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="312" y="32" width="128" height="44" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <g class="diagram-labels">
+              <text x="88" y="58" text-anchor="middle" fill="var(--color-text)" font-size="12">t_hit</text>
+              <text x="232" y="58" text-anchor="middle" fill="var(--color-text)" font-size="12">miss rate</text>
+              <text x="376" y="58" text-anchor="middle" fill="var(--color-text)" font-size="12">penalty</text>
+              <text x="470" y="56" fill="var(--color-text-muted)" font-size="11">→ AMAT</text>
+              <text x="260" y="84" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">AMAT = t_hit + miss_rate × penalty</text>
+            </g>
+          </svg>
+          <figcaption>
+            Multiply-add story—lower any factor when possible (prefetch touches miss rate / penalty).
+          </figcaption>
+        </figure>
+
+        <div class="interactive-card" role="region" aria-labelledby="o7-amat-i-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="o7-amat-i-title">AMAT calculator</h3>
+            <span class="interactive-badge">Sliders</span>
+          </div>
+          <div class="slider-row">
+            <label for="o7-hit">Hit time (cycles) <span class="value-pill" id="o7-hit-out">4</span></label>
+            <input type="range" id="o7-hit" min="1" max="24" step="1" value="4" />
+          </div>
+          <div class="slider-row">
+            <label for="o7-miss">Miss rate (0–40%) <span class="value-pill" id="o7-miss-out">5%</span></label>
+            <input type="range" id="o7-miss" min="0" max="40" step="1" value="5" />
+          </div>
+          <div class="slider-row">
+            <label for="o7-pen">Miss penalty (cycles) <span class="value-pill" id="o7-pen-out">80</span></label>
+            <input type="range" id="o7-pen" min="10" max="200" step="5" value="80" />
+          </div>
+          <p class="formula-live" id="o7-amat-out" aria-live="polite"></p>
+        </div>
+
+        <div class="slow-path" id="l7-amat-worked">
+          <h4>Worked numbers — same formula, different bottlenecks</h4>
+          <p style="margin-top: 0">
+            AMAT is only arithmetic once you estimate the three scalars (often from counters + documented penalties). Compare:
+          </p>
+          <table class="exec-trace">
+            <thead>
+              <tr>
+                <th scope="col">Scenario</th>
+                <th scope="col"><code>t<sub>hit</sub></code></th>
+                <th scope="col"><code>miss_rate</code></th>
+                <th scope="col"><code>penalty</code></th>
+                <th scope="col">AMAT ≈</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>L1-friendly tight loop</td>
+                <td>4 cy</td>
+                <td>2%</td>
+                <td>80 cy</td>
+                <td>4 + 0.02×80 = <strong>5.6</strong> cycles</td>
+              </tr>
+              <tr>
+                <td>Streaming kernel thrashing LLC</td>
+                <td>4 cy</td>
+                <td>25%</td>
+                <td>120 cy</td>
+                <td>4 + 0.25×120 = <strong>34</strong> cycles</td>
+              </tr>
+            </tbody>
+          </table>
+          <p style="margin: 0.65rem 0 0; font-size: 0.9rem; color: var(--color-text-muted)">
+            Optimizing “GHz only” ignores whether you moved miss rate or penalty—profilers show which term hurts your hot
+            <code>lw</code>/<code>ld</code> stream.
+          </p>
+        </div>
+      </section>
+
+      <section id="c-prog" class="concept-section">
+        <h2 id="l7-seg-e">5. Segment E — Program interaction</h2>
+
+        <h4 class="segment-subhead" id="l7-e1">E1 — Stride, working set, prefetch (concept)</h4>
+        <p>
+          Stride larger than a line wastes bandwidth—only one useful word per miss. The <strong>working set</strong> is the
+          collection of lines your loop actively competes for; exceed cache capacity and capacity misses dominate.
+          Hardware/software <strong>prefetch</strong> speculates future lines when streams are predictable; pointer chasing
+          stays painful because the next address is unknown until you dereference.
+        </p>
+
+        <div class="interactive-card" role="region" aria-labelledby="o7-loc-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="o7-loc-title">Locality matcher</h3>
+            <span class="interactive-badge">Quiz</span>
+          </div>
+          <p id="o7-loc-q" style="margin-top: 0"></p>
+          <div class="btn-group">
+            <button type="button" class="btn" data-loc="temp">Temporal</button>
+            <button type="button" class="btn" data-loc="spat">Spatial</button>
+            <button type="button" class="btn" data-loc="weak">Weak / streaming cold</button>
+          </div>
+          <p class="interactive-hint" id="o7-loc-fb" aria-live="polite"></p>
+          <button type="button" class="btn" id="o7-loc-next">Next</button>
+        </div>
+
+        <p style="margin-top: 1rem">
+          Jumping by multiples larger than a line wastes bandwidth—stride matters as much as footprint.
+        </p>
+
+        <div class="interactive-card" role="region" aria-labelledby="o7-line-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="o7-line-title">Bytes touched per line</h3>
+            <span class="interactive-badge">Slider</span>
+          </div>
+          <div class="slider-row">
+            <label for="o7-line">Line size (bytes) <span class="value-pill" id="o7-line-out">64</span></label>
+            <input type="range" id="o7-line" min="16" max="128" step="16" value="64" />
+          </div>
+          <div class="slider-row">
+            <label for="o7-stride">Stride (bytes) <span class="value-pill" id="o7-stride-out">64</span></label>
+            <input type="range" id="o7-stride" min="4" max="256" step="4" value="64" />
+          </div>
+          <p class="formula-live" id="o7-line-out2" aria-live="polite"></p>
+        </div>
+      </section>
+
+      <section id="l7-worked" class="concept-section" aria-labelledby="l7-worked-h">
+        <h2 id="l7-worked-h">6. Worked example — split one address, tie to a <code>lw</code></h2>
+        <p>
+          Cache controllers slice the <strong>address that reaches the L1</strong> (simplified: often physical) into
+          <strong>offset</strong> (byte within line), <strong>index</strong> (set), and <strong>tag</strong> (line
+          identity). A load uses the same bits for translation + cache access—mentally separate the roles.
+        </p>
+        <pre class="asm-listing"><span class="cmt"># 32-bit word load: effective address in rs1+imm; tag/index/offset are address bits</span>
+lw  a0, 0x10(s0)</pre>
+        <p>Suppose the effective address is <code>0x0000_1F3C</code> (example only). A <strong>64 B line</strong>, 8
+          sets, direct-mapped slice (toy, not a specific part):</p>
+        <table class="exec-trace">
+          <thead>
+            <tr>
+              <th scope="col">Field</th>
+              <th scope="col">Bits (conceptual)</th>
+              <th scope="col">Role</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Block offset</td>
+              <td>lower <strong>6</strong> bits of address</td>
+              <td>Byte within 64 B line; together with line base picks the word in line.</td>
+            </tr>
+            <tr>
+              <td>Set index</td>
+              <td>next <strong>3</strong> bits (8 sets in toy)</td>
+              <td>Selects the cache set to probe.</td>
+            </tr>
+            <tr>
+              <td>Tag</td>
+              <td>upper remaining bits</td>
+              <td>Compared against stored tag; tag match + valid ⇒ hit.</td>
+            </tr>
+          </tbody>
+        </table>
+        <p style="font-size: 0.9rem; color: var(--color-text-muted)">
+          Real core-specific geometry appears in the vendor manual—here you practice <em>why</em> the fields exist, not
+          decimal memorization. Associativity moves “index” semantics toward way selection.
+        </p>
+      </section>
+
+      <section id="c-myths" class="concept-section">
+        <h2>7. Misconceptions</h2>
+        <div class="misconception-box" style="margin-top: 0">
+          <h3>“Big cache fixes pointer chasing.”</h3>
+          <p>Working set may still exceed capacity; irregular access misses dominate.</p>
+        </div>
+        <div class="misconception-box">
+          <h3>“Miss rate is the only statistic.”</h3>
+          <p>DRAM penalty and MSHR throughput cap effective bandwidth—AMAT uses both rate and penalty.</p>
+        </div>
+      </section>
+
+      <section id="c-recap" class="lecture-recap">
+        <h2>8. Recap</h2>
+        <ul>
+          <li>Hierarchy trades capacity for latency; locality lowers AMAT.</li>
+          <li>AMAT = t_hit + miss_rate × penalty.</li>
+          <li>Classify misses to pick algorithm vs hardware fixes.</li>
+        </ul>
+        <p style="margin: 1rem 0 0; font-size: 0.9rem; color: var(--color-text-muted)">
+          Next: <a href="lecture-08.html">Lecture 8</a> — virtual memory.
+        </p>
+      </section>
+
+      <nav class="lecture-pager" aria-label="Lecture navigation bottom">
+        <a href="lecture-06.html">← Lecture 6</a>
+        <span class="muted">Lecture 7</span>
+        <a href="lecture-08.html">Lecture 8 →</a>
+      </nav>
+
+      <footer class="lecture-footer">
+        <p>
+          <a href="../../../curriculum/courses/CSE-090/syllabus.md">CSE-090 syllabus</a>
+          ·
+          <a href="index.html">All web lectures</a>
+        </p>
+      </footer>
+    </main>
+
+    <script>
+      (function () {
+        function wireCheckpoint(id, ok, bad) {
+          var fb = document.getElementById("fb-" + id);
+          if (!fb) return;
+          document.querySelectorAll('[data-check="' + id + '"]').forEach(function (b) {
+            b.addEventListener("click", function () {
+              var good = b.getAttribute("data-choice") === "right";
+              fb.className = "feedback " + (good ? "success" : "info") + " visible";
+              fb.textContent = good ? ok : bad;
+            });
+          });
+        }
+        wireCheckpoint("o7a", "Correct—contiguous elements share cache lines.", "Sequential scans exploit line-sized spatial locality.");
+        wireCheckpoint(
+          "o7b",
+          "Yes—mapping collisions cause conflict misses even if total footprint fits.",
+          "Ping-pong on same set is conflict-like behavior."
+        );
+
+        var hitEl = document.getElementById("o7-hit");
+        var missEl = document.getElementById("o7-miss");
+        var penEl = document.getElementById("o7-pen");
+        function updAmat() {
+          var h = parseFloat(hitEl.value);
+          var mr = parseFloat(missEl.value) / 100;
+          var p = parseFloat(penEl.value);
+          document.getElementById("o7-hit-out").textContent = String(h);
+          document.getElementById("o7-miss-out").textContent = missEl.value + "%";
+          document.getElementById("o7-pen-out").textContent = String(p);
+          var amat = h + mr * p;
+          document.getElementById("o7-amat-out").textContent =
+            "AMAT = " + h + " + " + mr.toFixed(3) + " × " + p + " ≈ " + amat.toFixed(2) + " cycles.";
+        }
+        ["input", "change"].forEach(function (ev) {
+          hitEl.addEventListener(ev, updAmat);
+          missEl.addEventListener(ev, updAmat);
+          penEl.addEventListener(ev, updAmat);
+        });
+        updAmat();
+
+        var locQs = [
+          { q: "Repeatedly incrementing the same counter variable.", a: "temp", ok: "Same address touched—temporal reuse." },
+          { q: "Column-major vs row-major mismatch on a C row-major matrix.", a: "weak", ok: "Stride hurts spatial locality—often worse than expected." },
+          { q: "Scanning characters in a string buffer sequentially.", a: "spat", ok: "Sequential addresses share lines—spatial locality." }
+        ];
+        var li = 0;
+        var qEl = document.getElementById("o7-loc-q");
+        var lf = document.getElementById("o7-loc-fb");
+        function showL() {
+          qEl.textContent = locQs[li].q;
+          lf.textContent = "";
+        }
+        document.querySelectorAll("[data-loc]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var pick = btn.getAttribute("data-loc");
+            var cur = locQs[li];
+            if (pick === cur.a) {
+              lf.style.color = "var(--color-success)";
+              lf.textContent = cur.ok;
+            } else {
+              lf.style.color = "var(--color-warning)";
+              lf.textContent = "Try another locality type.";
+            }
+          });
+        });
+        document.getElementById("o7-loc-next").addEventListener("click", function () {
+          li = (li + 1) % locQs.length;
+          showL();
+        });
+        showL();
+
+        var lineEl = document.getElementById("o7-line");
+        var strideEl = document.getElementById("o7-stride");
+        function updLine() {
+          var line = parseInt(lineEl.value, 10);
+          var stride = parseInt(strideEl.value, 10);
+          document.getElementById("o7-line-out").textContent = String(line);
+          document.getElementById("o7-stride-out").textContent = String(stride);
+          var util = stride <= line ? "one useful word per touch possible" : "stride exceeds line—partial line waste";
+          document.getElementById("o7-line-out2").textContent =
+            "Line " + line + " B, stride " + stride + " B → " + util + " (first-order intuition).";
+        }
+        ["input", "change"].forEach(function (ev) {
+          lineEl.addEventListener(ev, updLine);
+          strideEl.addEventListener(ev, updLine);
+        });
+        updLine();
+      })();
+    </script>
+  </body>
+</html>

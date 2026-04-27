@@ -1,0 +1,1289 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CSE-320 · Lecture 1 · Architecture vs microarchitecture</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../../styles/course-lecture.css" />
+    <style>
+      /* Course-local accent (optional override of shared tokens) */
+      :root {
+        --lecture-accent: #7dd3fc;
+      }
+    </style>
+  </head>
+  <body>
+    <a class="lecture-skip" href="#main">Skip to lesson content</a>
+
+    <header class="lecture-header">
+      <div class="lecture-header-inner">
+        <nav class="lecture-breadcrumb" aria-label="Breadcrumb">
+          <a href="../../../curriculum/course-catalog.md">Curriculum</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-320/syllabus.md">CSE-320</a>
+          · Lecture 1
+        </nav>
+        <div class="lecture-title-block">
+          <h1>Lecture 1 — Architecture vs microarchitecture</h1>
+          <p class="lecture-meta">
+            Computer Architecture · Online · Interactive
+          </p>
+        </div>
+      </div>
+    </header>
+
+    <main id="main" class="lecture-main">
+      <nav class="lecture-pager" aria-label="Lecture navigation">
+        <span class="muted">CSE-320 · L1 / 10</span>
+        <span class="muted">Start</span>
+        <a href="lecture-02.html">Lecture 2 →</a>
+      </nav>
+
+                        <section class="lecture-spine" aria-labelledby="lecture-spine-1">
+        <h2 id="lecture-spine-1">Lecture spine</h2>
+        <p class="lecture-spine-source">
+          Mirrors the expanded outline in
+          <a href="../../../curriculum/courses/CSE-320/lectures.md"><code>CSE-320/lectures.md</code></a>
+          (<strong>Lecture 1</strong> — Architecture vs microarchitecture).
+        </p>
+        <p class="lecture-builds-on">
+          <strong>Builds on:</strong> <code>CSE-090</code> ISA + measurement; performance mindset <code>CSE-090</code>.
+        </p>
+        <h3 class="teachable-lines-heading">Teachable lines (8)</h3>
+        <ol class="teachable-lines">
+          <li>Separate <strong>ISA contract</strong> (software-visible) from <strong>microarchitecture</strong> (implementation detail).</li>
+          <li>Restate performance metrics: <strong>IPC</strong>, <strong>CPI</strong>, <strong>throughput</strong>, <strong>latency</strong>—choose contextually (<code>CSE-090</code>).</li>
+          <li>Introduce <strong>workload characterization</strong>: kernels vs whole apps—benchmark honesty (<code>CSE-090</code>).</li>
+          <li>Explain <strong>Amdahl’s law</strong> intuition—optimize dominant fractions only (<code>CSE-110</code> parallel preview).</li>
+          <li>Discuss <strong>ISA stability</strong> vs innovation—software ecosystem inertia (<code>CSE-255</code> codegen echo).</li>
+          <li>Ethics: benchmark <strong>gaming</strong>—disclose compiler flags and environments (<code>CSE-260</code>).</li>
+          <li>Preview pipeline as core narrative—tie motivation before hazards (<code>L2</code>).</li>
+          <li>Exercise: compute CPI from given instruction mix toy—sanity arithmetic practice.</li>
+        </ol>
+      </section>
+
+      <p class="lead-in">
+        These pages are written as if your only prerequisite is <strong>basic C programming</strong>
+        — variables, arrays, loops, pointers at an introductory level. You do <strong>not</strong>
+        need assembly language, electronics, gates, networking, operating-system internals, or linear
+        algebra for this lecture. Whenever we introduce a hardware or performance term, we tie it back
+        to something you already know from writing small C programs (for example: “reading an array”
+        touches memory).
+      </p>
+      <p class="lead-in" style="margin-top: -0.5rem">
+        We still start from near-zero <em>architecture</em> jargon: what “running a program” means at
+        the hardware level, then how we separate the <strong>software-visible contract</strong> from
+        the <strong>implementation tricks</strong> chip designers use to make programs fast.
+      </p>
+      <p class="lead-in" style="margin-top: -0.5rem">
+        <strong>How to read this page:</strong> do not skim the long boxes. Each “slow path” section is
+        intentionally repetitive—architecture sticks when you see the same distinction (ISA vs μarch,
+        count vs CPI vs GHz) from several angles. Expect this lecture to take multiple sittings if you
+        are new to the vocabulary.
+      </p>
+
+      <div id="c-warmup" class="lecture-warmup">
+        <h2>Start here — programs, instructions, implementations</h2>
+        <div id="c-grounding" class="grounding-box">
+          <h3>Ground rules (please read once)</h3>
+          <p style="margin: 0 0 0.65rem">
+            If you can write <code>for (int i = 0; i &lt; n; i++) a[i] += 1;</code>, you know enough C for
+            the analogies here. When we say “memory,” think “where your variables and arrays live while
+            the program runs,” not cache-line physics yet. When we say “instruction,” think “one small
+            step the CPU performs—usually finer-grained than one line of C.”
+          </p>
+          <p style="margin: 0">
+            <strong>What we do <em>not</em> assume:</strong> that you have ever read a datasheet,
+            written assembly, designed a circuit, or profiled with performance tools. Those skills can
+            come later; this course builds the vocabulary first.
+          </p>
+        </div>
+        <h3>From your <code>.c</code> file to something the chip runs</h3>
+        <p>
+          When you compile and run a C program, the compiler turns your functions into a stream of
+          machine instructions stored in a file (an executable). The operating system loads that into
+          <strong>memory</strong> (RAM). The processor does not “understand” C; it only executes those
+          low-level instructions one after another—unless branches redirect the stream. That “stream of
+          machine steps” is what we mean by <strong>dynamic execution</strong>: which instructions
+          actually ran, possibly billions of times for a tight loop.
+        </p>
+        <div class="slow-path">
+          <h4>Walk-through: what happens between your editor and the CPU (no toolchain expertise required)</h4>
+          <p>
+            You write text in C. The compiler’s job is to translate that text into an executable: a file
+            full of bits that encodes machine instructions plus bookkeeping (where to start, what
+            libraries to link, etc.). You never have to hand-read those bits in this course—but you should
+            believe they exist as bytes on disk.
+          </p>
+          <p>
+            When you launch the program, the OS copies or maps parts of that executable into RAM and sets
+            the processor going at some starting address. From there, the CPU loop is dumb but precise:
+            read bytes at the current instruction pointer, interpret them as one instruction, perform its
+            effects (maybe change registers, maybe touch memory), then decide where to point next—often
+            “the next sequential instruction,” unless a branch/jump says otherwise.
+          </p>
+          <p>
+            Why emphasize this? Because every performance idea later—pipelines, caches, branch
+            prediction—is just trying to make <em>that dumb loop</em> waste less time while preserving the
+            meaning your C program defines on paper.
+          </p>
+        </div>
+        <figure class="concept-diagram">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 640 118"
+            class="diagram-svg"
+            role="img"
+            aria-labelledby="l1-src-cpu-title"
+          >
+            <title id="l1-src-cpu-title">From C source code to execution on the CPU</title>
+            <desc>
+              Boxes show source file, compiler, executable on disk, operating system loading into memory,
+              and the CPU instruction loop reading from memory.
+            </desc>
+            <defs>
+              <marker id="l1-arr" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <polygon points="0 0, 8 4, 0 8" fill="var(--lecture-accent)" />
+              </marker>
+            </defs>
+            <rect x="8" y="28" width="72" height="44" rx="6" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <line x1="84" y1="50" x2="118" y2="50" stroke="var(--lecture-accent)" stroke-width="2" marker-end="url(#l1-arr)" />
+            <rect x="122" y="28" width="88" height="44" rx="6" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <line x1="214" y1="50" x2="248" y2="50" stroke="var(--lecture-accent)" stroke-width="2" marker-end="url(#l1-arr)" />
+            <rect x="252" y="28" width="92" height="44" rx="6" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <line x1="348" y1="50" x2="382" y2="50" stroke="var(--lecture-accent)" stroke-width="2" marker-end="url(#l1-arr)" />
+            <rect x="386" y="28" width="100" height="44" rx="6" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <line x1="490" y1="50" x2="524" y2="50" stroke="var(--lecture-accent)" stroke-width="2" marker-end="url(#l1-arr)" />
+            <rect x="528" y="22" width="104" height="56" rx="8" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <path d="M 580 78 L 580 92 L 380 92 L 380 72" fill="none" stroke="var(--color-text-muted)" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#l1-arr)" />
+            <g class="diagram-labels">
+              <text x="44" y="48" text-anchor="middle" fill="var(--color-text)" font-size="12">.c</text>
+              <text x="44" y="62" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">Source</text>
+              <text x="166" y="52" text-anchor="middle" fill="var(--color-text)" font-size="12">Compiler</text>
+              <text x="298" y="48" text-anchor="middle" fill="var(--color-text)" font-size="12">Executable</text>
+              <text x="298" y="62" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">on disk</text>
+              <text x="436" y="48" text-anchor="middle" fill="var(--color-text)" font-size="12">OS loads</text>
+              <text x="436" y="62" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">into RAM</text>
+              <text x="580" y="46" text-anchor="middle" fill="var(--color-text)" font-size="12">CPU</text>
+              <text x="580" y="62" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">fetch/decode/</text>
+              <text x="580" y="74" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">execute loop</text>
+              <text x="470" y="110" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">instructions &amp; data read from memory</text>
+            </g>
+          </svg>
+          <figcaption>
+            Mental model: the compiler produces a binary; the OS places it in memory; the CPU repeatedly
+            fetches instructions from that memory stream.
+          </figcaption>
+        </figure>
+        <h3>What a CPU actually does</h3>
+        <p>
+          A processor runs by repeatedly <strong>fetching</strong> encoded instructions from memory,
+          <strong>decoding</strong> what they mean, <strong>executing</strong> operations (add, load,
+          branch, …), and <strong>writing back</strong> results. Everything in this course is about
+          making that loop correct and fast.
+        </p>
+        <p>
+          Think of a <strong>clock cycle</strong> as one tick of a metronome the chip follows: many
+          designs do a bounded amount of work per tick. A CPU advertised at “3 GHz” performs up to on
+          the order of three billion clock ticks per second—but not every instruction finishes in one
+          tick (that is exactly why we need Lectures 2 onward).
+        </p>
+        <figure class="concept-diagram">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 560 88"
+            role="img"
+            aria-labelledby="l1-pipe-stages-title"
+          >
+            <title id="l1-pipe-stages-title">Instruction stages from fetch to write-back</title>
+            <desc>Five labeled boxes in order: Fetch, Decode, Execute, Memory, Write-back, connected by arrows.</desc>
+            <defs>
+              <marker id="l1-arr2" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <polygon points="0 0, 8 4, 0 8" fill="var(--lecture-accent)" />
+              </marker>
+            </defs>
+            <rect x="10" y="38" width="88" height="44" rx="6" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <line x1="100" y1="60" x2="118" y2="60" stroke="var(--lecture-accent)" stroke-width="2" marker-end="url(#l1-arr2)" />
+            <rect x="122" y="38" width="88" height="44" rx="6" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <line x1="212" y1="60" x2="230" y2="60" stroke="var(--lecture-accent)" stroke-width="2" marker-end="url(#l1-arr2)" />
+            <rect x="234" y="38" width="88" height="44" rx="6" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <line x1="324" y1="60" x2="342" y2="60" stroke="var(--lecture-accent)" stroke-width="2" marker-end="url(#l1-arr2)" />
+            <rect x="346" y="38" width="88" height="44" rx="6" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <line x1="436" y1="60" x2="454" y2="60" stroke="var(--lecture-accent)" stroke-width="2" marker-end="url(#l1-arr2)" />
+            <rect x="458" y="38" width="92" height="44" rx="6" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <g class="diagram-labels">
+              <text x="280" y="22" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">
+                One instruction’s work is split across stages (each may take multiple clock ticks on real chips).
+              </text>
+              <text x="54" y="64" text-anchor="middle" fill="var(--color-text)" font-size="13">Fetch</text>
+              <text x="166" y="64" text-anchor="middle" fill="var(--color-text)" font-size="13">Decode</text>
+              <text x="278" y="64" text-anchor="middle" fill="var(--color-text)" font-size="13">Execute</text>
+              <text x="390" y="64" text-anchor="middle" fill="var(--color-text)" font-size="13">Memory</text>
+              <text x="504" y="64" text-anchor="middle" fill="var(--color-text)" font-size="13">Write-back</text>
+            </g>
+          </svg>
+          <figcaption>
+            Fetch through write-back is the classic mental picture; Lecture 2 overlaps multiple instructions
+            across these stages (pipeline).
+          </figcaption>
+        </figure>
+        <div class="slow-path">
+          <h4>Unpacking fetch → decode → execute → write-back (stay high level)</h4>
+          <p>
+            <strong>Fetch:</strong> copy the next instruction bits from memory into the processor’s
+            frontend buffers. Think “read the next opcode from the instruction stream.” In C terms: you
+            moved to the next tiny step of your compiled program—not necessarily the next source line.
+          </p>
+          <p>
+            <strong>Decode:</strong> figure out what opcode you fetched and which operands it uses (which
+            registers, what immediate constants, whether memory is touched). Think “parse the statement
+            shape.”
+          </p>
+          <p>
+            <strong>Execute:</strong> actually perform the arithmetic or compute an address for a load or
+            store. Think “run the operator.”
+          </p>
+          <p>
+            <strong>Write-back / retirement (names vary):</strong> make results visible to later
+            instructions according to ISA rules—often updating registers. Think “assign the result to the
+            destination.” Memory loads/stores also interact with caches here and in adjacent stages;
+            Lecture 5 onward opens that box.
+          </p>
+          <p>
+            You do <em>not</em> need cycle-accurate stage diagrams yet. For now: an instruction is a packet
+            of work that flows through named stages across multiple clock ticks in real hardware.
+          </p>
+        </div>
+        <h3>Instruction Set Architecture (ISA)</h3>
+        <p>
+          The <strong>ISA</strong> is the <em>manual</em> that says which instruction names exist,
+          which registers you can name, how memory addressing works, and what happens on a trap or
+          syscall. If two chips implement the <strong>same ISA</strong>, they can run the same
+          compiled program binary (portability)—at least up to rules in that manual.
+        </p>
+        <p>
+          For intuition: your C compiler targets one ISA family (for example “64-bit x86” or “64-bit
+          ARM”). The ISA answers questions like “Are there SIMD instructions?” and “How large are
+          pointers?”—things that affect how your C types map to hardware. It does <em>not</em> tell you
+          “how big is the L2 cache on this laptop?”—that is microarchitecture (next).
+        </p>
+        <h3>Microarchitecture (μarch)</h3>
+        <p>
+          <strong>Microarchitecture</strong> is <em>how this specific chip</em> implements the manual:
+          caches, pipelines, predictors, and so on. You cannot usually “see” it in the ISA manual, but
+          you <strong>feel</strong> it in <strong>time (performance)</strong> and
+          <strong>energy</strong>.
+        </p>
+        <div class="slow-path">
+          <h4>Concrete μarch examples (still no schematics)</h4>
+          <ul>
+            <li>
+              <strong>Caches:</strong> small memories that try to satisfy loads/stores quickly when data
+              was recently used—same program, wildly different CPI if caches hit vs miss (Lecture 5).
+            </li>
+            <li>
+              <strong>Pipelines:</strong> overlap stages of different instructions like an assembly line
+              (Lecture 2).
+            </li>
+            <li>
+              <strong>Branch prediction:</strong> guess where branches go so fetch does not stall (Lecture 3).
+            </li>
+            <li>
+              <strong>Out-of-order cores:</strong> execute independent instructions ahead when operands are
+              ready (Lecture 4).
+            </li>
+          </ul>
+          <p>
+            None of those structures change what your program <em>means</em> if they are implemented
+            correctly—they change how quickly you observe results and how much energy you spend getting
+            there.
+          </p>
+        </div>
+        <h3>Why the same program can run at different speeds</h3>
+        <p>
+          Correctness is (mostly) governed by the ISA; speed is dominated by μarch and by
+          <strong>what the program does</strong> (its workload). The next sections make that split
+          interactive.
+        </p>
+        <div class="slow-path">
+          <h4>Three separate questions (students often mash them together)</h4>
+          <p>
+            <strong>(1) Are we allowed to express this program at all?</strong> ISA + compiler +
+            runtime rules. If yes, you get a legal binary with defined behavior for correct programs.
+          </p>
+          <p>
+            <strong>(2) How many machine steps run?</strong> Algorithm + compiler decisions → dynamic
+            instruction count (same big-O idea as counting loop iterations, but at instruction
+            granularity).
+          </p>
+          <p>
+            <strong>(3) How costly is each step on this chip with this input?</strong> μarch + memory
+            system → CPI / stalls; thermal limits → sustained GHz. Same C source, different laptop, can
+            change (2) slightly and (3) a lot.
+          </p>
+        </div>
+        <div class="glossary" aria-label="Lecture 1 glossary">
+          <h3>Mini-glossary</h3>
+          <dl>
+            <dt>ISA</dt>
+            <dd>The software-visible contract: which instructions, registers, and memory rules exist.</dd>
+            <dt>Microarchitecture (μarch)</dt>
+            <dd>How a particular chip implements that contract (caches, width, predictors, …).</dd>
+            <dt>CPI</dt>
+            <dd>Cycles per instruction—stalls and memory behavior often show up here first.</dd>
+            <dt>Instruction count</dt>
+            <dd>How many dynamic instructions the program actually runs (compiler and algorithm matter).</dd>
+          </dl>
+        </div>
+        <div class="checkpoint" role="region" aria-label="Checkpoint: ISA">
+          <h3>Checkpoint — where does this belong?</h3>
+          <p>
+            “The core has a 2 MiB L3 cache” is best described as primarily part of the
+            <strong>ISA</strong> or part of the <strong>microarchitecture</strong>?
+          </p>
+          <div class="btn-group">
+            <button class="btn" type="button" data-check="l1a" data-choice="wrong">ISA (software contract)</button>
+            <button class="btn btn-primary" type="button" data-check="l1a" data-choice="right">Microarchitecture</button>
+          </div>
+          <p class="feedback info visible" id="fb-l1a" style="margin-top: 0.75rem">Choose an option.</p>
+        </div>
+        <div class="checkpoint" role="region" aria-label="Checkpoint: CPU time">
+          <h3>Checkpoint — CPU time factors</h3>
+          <p>
+            In the classic one-core view, <code>time ∝ (instruction count) × CPI × (cycle time)</code>.
+            If you <strong>only</strong> recompile the same program to emit fewer total instructions, which
+            factor moved?
+          </p>
+          <div class="btn-group">
+            <button class="btn btn-primary" type="button" data-check="l1b" data-choice="right">Instruction count</button>
+            <button class="btn" type="button" data-check="l1b" data-choice="wrong">Only CPI (no IC change possible)</button>
+            <button class="btn" type="button" data-check="l1b" data-choice="wrong">Only GHz / cycle time</button>
+          </div>
+          <p class="feedback info visible" id="fb-l1b" style="margin-top: 0.75rem">Choose an option.</p>
+        </div>
+      </div>
+
+      <aside class="lecture-outline" aria-labelledby="outline-heading">
+        <h2 id="outline-heading">In this lecture</h2>
+        <ol>
+          <li><a href="#c-warmup">Start here — grounding, vocabulary + checkpoints</a></li>
+          <li><a href="#concept-layers">Three layers: ISA, microarchitecture, silicon</a></li>
+          <li><a href="#concept-metrics">CPU time and performance metrics</a></li>
+          <li><a href="#concept-workload">Workload characterization (roofline-lite)</a></li>
+          <li><a href="#w320-l1">Worked CPI mix</a></li>
+          <li><a href="#c-myths">Common misconceptions</a></li>
+          <li><a href="#c-recap">Recap</a></li>
+        </ol>
+      </aside>
+
+      <!-- ========== Concept 1 ========== -->
+      <section id="concept-layers" class="concept-section" aria-labelledby="h-layers">
+        <h2 id="h-layers">1. Architecture vs microarchitecture (interactive)</h2>
+        <p>
+          The <strong>ISA</strong> is the contract between hardware and software: registers,
+          instructions, addressing modes, and privileged operations. The
+          <strong>microarchitecture</strong> is how one implementation executes that ISA—pipeline
+          depth, caches, branch predictors, out-of-order structures—often invisible to correct
+          programs but visible to <em>performance</em>.
+        </p>
+        <p>
+          Another way to say it: if you write <code>int x = a + b;</code>, the ISA+compiler decide
+          <em>what</em> additions and loads are legal and what the result of the addition <em>must</em>
+          be (ignoring overflow details for the moment). The microarchitecture decides <em>how many
+          clock cycles</em> that takes and whether memory traffic caused stalls—without changing the
+          integer answer you could have computed on paper.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 200" role="img" aria-labelledby="l1-layers-title">
+            <title id="l1-layers-title">ISA contract above microarchitecture and silicon</title>
+            <desc>Three horizontal layers: instruction set architecture, microarchitecture, physical implementation.</desc>
+            <rect x="40" y="12" width="400" height="48" rx="8" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <rect x="60" y="72" width="360" height="52" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="80" y="136" width="320" height="48" rx="8" fill="var(--color-bg)" stroke="var(--color-border)" stroke-width="1.5" />
+            <g class="diagram-labels">
+              <text x="240" y="34" text-anchor="middle" fill="var(--color-text)" font-size="14" font-weight="600">Instruction set architecture (ISA)</text>
+              <text x="240" y="50" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">Software-visible contract · same binary runs on any compliant chip</text>
+              <text x="240" y="96" text-anchor="middle" fill="var(--color-text)" font-size="14" font-weight="600">Microarchitecture (μarch)</text>
+              <text x="240" y="114" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">Caches, pipeline, predictors · performance &amp; timing differ here</text>
+              <text x="240" y="158" text-anchor="middle" fill="var(--color-text)" font-size="14" font-weight="600">Physical implementation</text>
+              <text x="240" y="174" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">Process, voltage, frequency · what fits on die and how fast it can switch</text>
+            </g>
+          </svg>
+          <figcaption>
+            Higher layers constrain what programs may assume; lower layers mainly change speed, power, and cost.
+          </figcaption>
+        </figure>
+        <div class="slow-path">
+          <h4>Before you click anything: how to read the stack explorer below</h4>
+          <p>
+            Hardware courses stack “ISA → μarch → silicon” because decisions at the top constrain what
+            software may assume, while decisions below primarily affect performance and manufacturing cost.
+          </p>
+          <p>
+            Ask yourself three questions each time you hear a fact: (a) Would two different vendors be
+            <em>forced</em> to agree on this for binaries to interoperate? If yes → closer to ISA. (b)
+            Could two vendors disagree but still ship compatible CPUs? If yes → μarch territory. (c)
+            Could the same RTL be taped out on different factories? → physical implications.
+          </p>
+          <p>
+            You should not memorize examples like “ROB size” vs “syscall number”—yet. Carry the placement
+            question: <em>contract vs mechanism vs fabrication</em>.
+          </p>
+        </div>
+
+        <div
+          class="interactive-card"
+          role="region"
+          aria-labelledby="tool-layers-title"
+          aria-describedby="tool-layers-desc"
+        >
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="tool-layers-title">Layer stack explorer</h3>
+            <span class="interactive-badge">Explore</span>
+          </div>
+          <p id="tool-layers-desc" class="sr-only">
+            Three expandable buttons describe ISA, microarchitecture, and physical implementation.
+          </p>
+          <div class="layer-stack" id="layer-stack">
+            <button
+              type="button"
+              class="layer-btn"
+              aria-expanded="false"
+              aria-controls="detail-isa"
+              data-layer="isa"
+            >
+              <strong>Instruction set architecture (ISA)</strong>
+              The software-visible contract — what programmers and compilers may rely on.
+            </button>
+            <div id="detail-isa" class="layer-detail" hidden>
+              Examples: register file size, instruction mnemonics, memory model rules (at a
+              defined level), syscall interfaces. Two chips with the <em>same</em> ISA can run the
+              same binary; performance may differ wildly.
+            </div>
+
+            <button
+              type="button"
+              class="layer-btn"
+              aria-expanded="false"
+              aria-controls="detail-uarch"
+              data-layer="uarch"
+            >
+              <strong>Microarchitecture (μarch)</strong>
+              How this implementation executes the ISA — timing, parallelism, predictions.
+            </button>
+            <div id="detail-uarch" class="layer-detail" hidden>
+              Examples: cache sizes, pipeline depth, branch predictor design, ROB size,
+              prefetchers. Changing μarch does not change the ISA contract for correct programs,
+              but it changes CPI, energy, and sometimes security-relevant timing.
+            </div>
+
+            <button
+              type="button"
+              class="layer-btn"
+              aria-expanded="false"
+              aria-controls="detail-phys"
+              data-layer="phys"
+            >
+              <strong>Physical implementation</strong>
+              Silicon process, floorplan, voltage/frequency — sets feasible μarch choices.
+            </button>
+            <div id="detail-phys" class="layer-detail" hidden>
+              The same μarch RTL can be fabricated on different nodes with different clocks and
+              power envelopes; physical constraints feed back into what μarch features fit (e.g.,
+              cache area vs frequency).
+            </div>
+          </div>
+          <p class="interactive-hint">
+            <strong>Try it:</strong> open each layer in order (ISA → μarch → physical). Notice
+            which decisions affect <em>correctness</em> vs <em>speed</em> vs <em>power</em>.
+          </p>
+        </div>
+
+        <div
+          class="interactive-card"
+          role="region"
+          aria-labelledby="tool-classify-title"
+        >
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="tool-classify-title">
+              Classify: ISA statement or microarchitecture detail?
+            </h3>
+            <span class="interactive-badge">Self-check</span>
+          </div>
+          <p style="margin-top: 0; font-size: 0.9rem">
+            Pick whether each statement belongs to the <strong>ISA contract</strong> (visible /
+            portable at the architecture level) or to a <strong>microarchitecture</strong> detail
+            (implementation-specific).
+          </p>
+          <div class="slow-path" style="margin-top: 1rem">
+            <h4>How to reason each statement without guessing</h4>
+            <p>
+              Ask: “If I bought a second motherboard with the same ISA but a different vendor, could this
+              fact change without breaking my binaries?” If <em>yes</em>, lean μarch. If “my program’s
+              correct behavior depends on this being true across chips,” lean ISA.
+            </p>
+            <p>
+              Examples: “There is an instruction called ADD that adds two registers” is ISA—software
+              might rely on assembling that instruction. “Our L1 cache is 32 KiB per core” is μarch—another
+              valid chip may use 48 KiB but still run the same program.
+            </p>
+          </div>
+
+          <div id="classify-container"></div>
+          <p id="classify-score" class="interactive-hint" aria-live="polite"></p>
+        </div>
+      </section>
+
+      <!-- ========== Concept 2 ========== -->
+      <section id="concept-metrics" class="concept-section" aria-labelledby="h-metrics">
+        <h2 id="h-metrics">2. ISA and performance metrics</h2>
+        <p>
+          Before the formula: <strong>CPU time</strong> is simply “how long the processor spends on
+          your program,” usually measured in seconds or milliseconds. Three intuitive knobs explain
+          most of it on one core (simplified):
+        </p>
+        <p>
+          <strong>Dynamic instruction count</strong> means: count every machine instruction that
+          actually executes, including repeats every time a loop iterates. A single line of C can turn
+          into many instructions; a compiler optimization that removes redundant work lowers this count.
+          <strong>CPI (cycles per instruction)</strong> is an <em>average</em>: if some instructions
+          wait on slow memory while others finish quickly, CPI blends those behaviors into one number.
+        </p>
+        <ul style="color: var(--color-text-muted); margin: 0 0 1rem; padding-left: 1.25rem">
+          <li><strong>How many instructions</strong> actually run (dynamic instruction count).</li>
+          <li><strong>How many clock cycles each instruction “costs” on average</strong> — CPI (cycles per instruction).</li>
+          <li><strong>How long each clock cycle lasts</strong> — set by frequency (<code>f</code>) and implementation.</li>
+        </ul>
+        <p>
+          A classic decomposition (one core, simplified) is:
+        </p>
+        <p class="formula" style="display: inline-block; margin-bottom: 1rem">
+          CPU time = Instruction count × CPI × Cycle time
+          &nbsp;=&nbsp; Instruction count × CPI / Clock frequency
+        </p>
+        <p>
+          <strong>Instruction count</strong> depends on ISA + compiler choices; <strong>CPI</strong>
+          reflects microarchitecture + what the program does (memory-heavy vs compute-heavy);
+          <strong>cycle time</strong> reflects silicon implementation and DVFS operating point.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 120" role="img" aria-labelledby="l1-cputime-title">
+            <title id="l1-cputime-title">CPU time as instruction count times CPI times cycle time</title>
+            <desc>Four boxes: instruction count, CPI, cycle time, multiplied together to equal CPU time.</desc>
+            <rect x="10" y="36" width="118" height="48" rx="6" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="158" y="36" width="72" height="48" rx="6" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="258" y="36" width="118" height="48" rx="6" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="408" y="30" width="102" height="60" rx="8" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <g class="diagram-labels">
+              <text x="69" y="58" text-anchor="middle" fill="var(--color-text)" font-size="12">Instruction</text>
+              <text x="69" y="72" text-anchor="middle" fill="var(--color-text)" font-size="12">count</text>
+              <text x="138" y="64" fill="var(--lecture-accent)" font-size="18">×</text>
+              <text x="194" y="66" text-anchor="middle" fill="var(--color-text)" font-size="14">CPI</text>
+              <text x="238" y="64" fill="var(--lecture-accent)" font-size="18">×</text>
+              <text x="317" y="58" text-anchor="middle" fill="var(--color-text)" font-size="12">Cycle time</text>
+              <text x="317" y="72" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">(1 / f)</text>
+              <text x="388" y="64" fill="var(--lecture-accent)" font-size="18">=</text>
+              <text x="459" y="58" text-anchor="middle" fill="var(--color-text)" font-size="14" font-weight="600">CPU time</text>
+              <text x="459" y="76" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">(one core, simplified)</text>
+            </g>
+          </svg>
+          <figcaption>
+            Three independent knobs: fewer instructions, lower CPI (fewer stalls per instruction), or shorter
+            cycles (higher clock)—each changes wall-clock time.
+          </figcaption>
+        </figure>
+        <div class="slow-path">
+          <h4>Numerical toy: tie the symbols to arithmetic you can do by hand</h4>
+          <p>
+            Suppose a program executes <strong>6 × 10⁹</strong> dynamic instructions (6 billion steps on
+            the hardware counter). Suppose the mixture of loads, branches, and stalls averages to
+            <strong>CPI = 1.5</strong> cycles per instruction on your laptop at the moment. Then total
+            cycles ≈ 6 × 10⁹ × 1.5 = <strong>9 × 10⁹</strong> cycles (9 gigacycles).
+          </p>
+          <p>
+            If the processor runs at <strong>3 GHz</strong>, one cycle lasts 1/(3 × 10⁹) seconds. CPU time
+            ≈ (9 × 10⁹ cycles) / (3 × 10⁹ cycles/s) ≈ <strong>3 seconds</strong> of core busy time for
+            that stretch—ignoring OS multitasking noise.
+          </p>
+          <p>
+            Now interpret “what moved”: rewrite the same algorithm with fewer emitted instructions (better
+            compiler / different source) → instruction count drops. Reduce cache misses → CPI drops. Buy a
+            chip with higher sustained GHz → cycle time shrinks. Real tuning often touches all three; the
+            playground below isolates them so you can feel each lever individually.
+          </p>
+        </div>
+
+        <div class="interactive-card" role="region" aria-labelledby="tool-cpu-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="tool-cpu-title">CPU time playground</h3>
+            <span class="interactive-badge">Sliders</span>
+          </div>
+          <div class="formula-live" id="formula-live" aria-live="polite"></div>
+          <div class="slow-path" style="margin: 0 0 1rem">
+            <h4>How to play with the sliders without fooling yourself</h4>
+            <p>
+              Move <strong>one</strong> slider at a time first. Watch CPU time—your “how long did the core
+              budget cost?” surrogate—and billions of cycles. Only after you understand single-knob effects,
+              combine knobs and notice interactions (for example: higher GHz often correlates with worse CPI
+              on memory-heavy code when the core starves for bandwidth—this toy does not model that
+              coupling automatically).
+            </p>
+          </div>
+
+          <div class="slider-row">
+            <label for="ic-billions">
+              Instruction count (billions)
+              <span class="value-pill" id="ic-billions-out">2.0</span>
+            </label>
+            <input
+              type="range"
+              id="ic-billions"
+              min="0.1"
+              max="10"
+              step="0.1"
+              value="2"
+              aria-describedby="hint-ic"
+            />
+            <span id="hint-ic" class="sr-only">Total dynamic instructions executed.</span>
+          </div>
+
+          <div class="slider-row">
+            <label for="cpi">
+              CPI (cycles per instruction)
+              <span class="value-pill" id="cpi-out">1.2</span>
+            </label>
+            <input type="range" id="cpi" min="0.5" max="4" step="0.05" value="1.2" />
+          </div>
+
+          <div class="slider-row">
+            <label for="ghz">
+              Clock frequency (GHz)
+              <span class="value-pill" id="ghz-out">3.0</span>
+            </label>
+            <input type="range" id="ghz" min="1" max="5" step="0.05" value="3" />
+          </div>
+
+          <div class="metric-grid">
+            <div>
+              <div class="metric-label">CPU time</div>
+              <div class="metric-big" id="cpu-ms">0.80 ms</div>
+            </div>
+            <div>
+              <div class="metric-label">Billions of cycles</div>
+              <div class="metric-big" id="cycles-b">2.40</div>
+            </div>
+          </div>
+
+          <p class="interactive-hint">
+            <strong>Try it:</strong> hold instruction count fixed and increase CPI—watch how
+            microarchitecture / stalls dominate. Then raise GHz without changing CPI—cycle time
+            shrinks, but CPI may rise if frequency pushes memory-bound work.
+          </p>
+        </div>
+      </section>
+
+      <!-- ========== Concept 3 ========== -->
+      <section id="concept-workload" class="concept-section" aria-labelledby="h-workload">
+        <h2 id="h-workload">3. Workload characterization</h2>
+        <p>
+          The same chip can look “fast” or “slow” depending on <strong>what work you ask it to do</strong>.
+          Before roofline jargon: if a program mostly adds numbers already in registers, it may hit
+          near-peak compute. If it constantly loads from DRAM, performance may be capped by
+          <strong>memory bandwidth</strong> no matter how fast the ALU is.
+        </p>
+        <p>
+          From C, two extreme pictures help: <code>double s = 0; for (...) s += x[i]*y[i];</code> spends
+          a lot of effort loading <code>x[i]</code> and <code>y[i]</code> from memory—often the
+          bottleneck is bringing bytes from RAM, not doing the multiply. A tiny arithmetic kernel whose
+          data already sits in registers runs closer to the chip’s peak math rate. Real programs sit
+          between those extremes.
+        </p>
+        <p>
+          <strong>Workload characterization</strong> means describing those demands (compute vs
+          memory vs branches, …). The <strong>roofline</strong> is a plot that compares two upper
+          bounds: peak compute vs what memory bandwidth allows, using
+          <strong>arithmetic intensity</strong> (roughly: how much useful math you do per byte you
+          bring from memory)—a coarse but powerful mental model.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 200" role="img" aria-labelledby="l1-roof-title">
+            <title id="l1-roof-title">Roofline model with compute cap and memory slope</title>
+            <desc>Axes for performance versus arithmetic intensity; flat compute roof and sloped memory roof.</desc>
+            <line x1="56" y1="170" x2="400" y2="170" stroke="var(--color-border)" stroke-width="1.5" />
+            <line x1="56" y1="170" x2="56" y2="24" stroke="var(--color-border)" stroke-width="1.5" />
+            <line x1="56" y1="44" x2="320" y2="44" stroke="var(--lecture-accent)" stroke-width="2.5" />
+            <line x1="56" y1="170" x2="260" y2="50" stroke="var(--color-text-muted)" stroke-width="2" stroke-dasharray="6 4" />
+            <circle cx="132" cy="124" r="8" fill="#fbbf24" stroke="var(--color-text)" stroke-width="1.5" />
+            <g class="diagram-labels">
+              <text x="220" y="192" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">Arithmetic intensity (useful work per byte)</text>
+              <text x="18" y="100" fill="var(--color-text-muted)" font-size="11" transform="rotate(-90 18 100)">Performance</text>
+              <text x="328" y="38" fill="var(--lecture-accent)" font-size="11">Compute roof</text>
+              <text x="268" y="72" fill="var(--color-text-muted)" font-size="11">Memory roof</text>
+              <text x="148" y="128" fill="var(--color-text)" font-size="11">Workload</text>
+              <text x="56" y="182" fill="var(--color-text-muted)" font-size="10">low</text>
+              <text x="360" y="182" fill="var(--color-text-muted)" font-size="10">high</text>
+            </g>
+          </svg>
+          <figcaption>
+            You are bounded by whichever “roof” is lower at your intensity: flat compute limit vs sloped
+            byte-delivery limit (try the sandbox below for numeric crossover).
+          </figcaption>
+        </figure>
+        <div class="slow-path">
+          <h4>Roofline intuition without graph-reading pressure</h4>
+          <p>
+            Picture two hard ceilings: (A) the chip cannot exceed its peak floating-point throughput (the
+            flat “compute roof”), and (B) it cannot move bytes from DRAM faster than memory bandwidth (the
+            sloped “memory roof”). Your actual kernel sits <em>under</em> whichever ceiling is lower at
+            its arithmetic intensity.
+          </p>
+          <p>
+            Low intensity (few flops per byte loaded) means you touch memory often—common for streaming
+            through big arrays with only one multiply-add per element. High intensity means you reuse data
+            in registers/cache or do lots of math per loaded value—some dense linear algebra kernels move
+            toward compute-bound if tuned well.
+          </p>
+          <p>
+            The simulator below is deliberately simplified: it hides hierarchy details, prefetch, and
+            contention. Treat it as training wheels for vocabulary (<strong>compute-bound vs
+            bandwidth-bound</strong>), not a substitute for profiling real code later.
+          </p>
+        </div>
+
+        <div class="interactive-card" role="region" aria-labelledby="tool-roof-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="tool-roof-title">Roofline-lite sandbox</h3>
+            <span class="interactive-badge">Chart + sliders</span>
+          </div>
+          <p style="margin-top: 0; font-size: 0.9rem">
+            Achieved throughput is modeled as
+            <code>min(Peak GFLOP/s, AI × Bandwidth)</code>. Drag the workload point or use
+            sliders to see compute-bound vs memory-bound regimes.
+            (“GFLOP/s” counts floating-point operations per second; “intensity” is useful math work per
+            byte moved from memory—think nested loops doing enough arithmetic per <code>double</code>
+            loaded.)
+          </p>
+
+          <div class="slider-row">
+            <label for="peak-gflops">
+              Peak compute (GFLOP/s)
+              <span class="value-pill" id="peak-gflops-out">120</span>
+            </label>
+            <input type="range" id="peak-gflops" min="20" max="250" step="5" value="120" />
+          </div>
+          <div class="slider-row">
+            <label for="bw-gbs">
+              Memory bandwidth (GB/s)
+              <span class="value-pill" id="bw-gbs-out">50</span>
+            </label>
+            <input type="range" id="bw-gbs" min="10" max="120" step="5" value="50" />
+          </div>
+          <div class="slider-row">
+            <label for="ai-slider">
+              Workload arithmetic intensity (FLOP / byte)
+              <span class="value-pill" id="ai-out">2.0</span>
+            </label>
+            <input
+              type="range"
+              id="ai-slider"
+              min="0.05"
+              max="40"
+              step="0.05"
+              value="2"
+            />
+          </div>
+
+          <div class="roofline-chart" aria-hidden="false">
+            <svg
+              class="roofline-svg"
+              id="roofline-svg"
+              viewBox="0 0 400 220"
+              preserveAspectRatio="xMidYMid meet"
+            ></svg>
+          </div>
+          <div class="roofline-legend">
+            <span><span class="dot" style="background: #7dd3fc"></span> Roof (piecewise bound)</span>
+            <span><span class="dot" style="background: #fbbf24"></span> Your workload point</span>
+            <span id="binding-label" style="margin-left: auto; font-weight: 600"></span>
+          </div>
+
+          <p class="interactive-hint">
+            <strong>Try it:</strong> slide intensity left—soon the memory roof dominates (bandwidth
+            bound). Slide right—compute ceiling binds. That crossover depends on machine balance
+            (<span class="formula">Peak GFLOP/s ÷ BW</span>).
+          </p>
+        </div>
+      </section>
+
+      <section id="w320-l1" class="concept-section" aria-labelledby="w320-l1-h">
+        <h2 id="w320-l1-h">4. Worked example — CPI from an instruction mix (toy RV-friendly)</h2>
+        <p>
+          Lecture spine exercise: approximate average CPI when categories retire at different costs—still the same ISA,
+          different dynamic behavior. Suppose profiling buckets dynamic retired ops on RV64 into four classes with average
+          micro-op costs (illustrative):
+        </p>
+        <table class="exec-trace">
+          <thead>
+            <tr>
+              <th scope="col">Fraction of retired ops</th>
+              <th scope="col">Example mnemonics</th>
+              <th scope="col">Avg CPI contrib (toy)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>45%</td>
+              <td><code>add</code>, <code>andi</code>, simple scalar INT</td>
+              <td>1.0</td>
+            </tr>
+            <tr>
+              <td>25%</td>
+              <td><code>lw</code>, <code>ld</code> (cache-hit biased)</td>
+              <td>1.3</td>
+            </tr>
+            <tr>
+              <td>20%</td>
+              <td><code>jal</code> / <code>jalr</code> / taken branches</td>
+              <td>1.6</td>
+            </tr>
+            <tr>
+              <td>10%</td>
+              <td>stall-heavy residual (FP/div/amiss)</td>
+              <td>4.0</td>
+            </tr>
+          </tbody>
+        </table>
+        <p>
+          Weighted CPI ≈ <strong>0.45×1.0 + 0.25×1.3 + 0.20×1.6 + 0.10×4.0 ≈ 1.47</strong>. Compare mentally to “everything is one-cycle ALU”—same ISA encoding space; workload + μarch pin the average.
+        </p>
+        <pre class="asm-listing"><span class="cmt"># Sanity: one basic block of mostly cheap ops — profile still dominated elsewhere</span>
+addi a0, zero, 1
+add  a1, a0, a0</pre>
+      </section>
+
+      <section id="c-myths" class="concept-section" aria-labelledby="h-m1">
+        <h2 id="h-m1">5. Common misconceptions</h2>
+        <p style="color: var(--color-text-muted); margin-bottom: 1.25rem">
+          Each myth below states what beginners often assume, then unpacks why it breaks down. Read them out
+          loud slowly—the goal is to replace slogan answers (“more GHz”) with structured reasoning (which of
+          count/CPI/memory bound moved?).
+        </p>
+        <div class="misconception-box" style="margin-top: 0">
+          <h3>“If two CPUs share the same ISA, their performance must be similar.”</h3>
+          <p>
+            The ISA is about <em>what</em> you can run; μarch, memory system, and frequency decide how
+            fast the same program runs in practice.
+          </p>
+          <p>
+            Concrete counterexample intuition: two laptops both say “x86-64,” but one has tiny caches and a
+            single channel of DRAM while the other has large caches and faster RAM—same binary, different
+            CPI on pointer-heavy code. The ISA did not change; the hidden μarch and system bottlenecks did.
+          </p>
+        </div>
+        <div class="misconception-box">
+          <h3>“GHz is the only number that matters.”</h3>
+          <p>
+            Cycle time is one factor. Instruction count and CPI (stalls, misses, mispredicts) often
+            dominate—especially in memory-heavy code.
+          </p>
+          <p>
+            Think of GHz as “how fast the metronome ticks,” not “how much useful work each tick completes.”
+            If every tick waits on DRAM, you can raise GHz and still wallow: the pipeline starves for data.
+            Conversely, a lower-GHz core with excellent memory behavior can win on streaming kernels.
+          </p>
+        </div>
+        <div class="misconception-box">
+          <h3>“A roofline point above the sloped region means the machine is wrong.”</h3>
+          <p>
+            The roofline is an <em>upper bound</em> model, not a guarantee; real kernels sit below
+            ceilings for many reasons.
+          </p>
+          <p>
+            You might be far below peak FLOP/s because the compiler did not vectorize, because only half the
+            SIMD lanes are usable, or because threads contend. You might be far below bandwidth because
+            access patterns are irregular. The chart teaches <em>which ceiling would bind first for an
+            idealized kernel</em>, not your achieved performance today.
+          </p>
+        </div>
+      </section>
+
+      <section id="c-recap" class="lecture-recap" aria-labelledby="h-r1">
+        <h2 id="h-r1">6. Recap — you should be able to say in your own words</h2>
+        <p style="margin: 0 0 0.75rem; font-size: 0.95rem; color: var(--color-text-muted)">
+          If you can explain these aloud without reading the slides, you are ready for Lecture 2. If any item
+          feels fuzzy, scroll back to the matching section—there is no prize for finishing quickly.
+        </p>
+        <ul>
+          <li>What the <strong>ISA</strong> promises vs what <strong>μarch</strong> is free to change.</li>
+          <li>How <strong>instruction count</strong>, <strong>CPI</strong>, and <strong>clock</strong> combine in the CPU time picture.</li>
+          <li>Why the same program can be <strong>fast on one machine and slow on another</strong> (workload + μarch).</li>
+          <li>What <strong>arithmetic intensity</strong> and the <strong>roofline</strong> are trying to show.</li>
+          <li>How <strong>fetch/decode/execute</strong> maps to “running a compiled C program,” even though you never hand-assembled it.</li>
+          <li>Why “same ISA” does not imply “same speed,” using at least one bottleneck story (memory or μarch).</li>
+        </ul>
+        <p style="margin: 1rem 0 0; font-size: 0.9rem; color: var(--color-text-muted)">
+          Next: <a href="lecture-02.html">Lecture 2</a> (pipelines and hazards).
+        </p>
+      </section>
+
+      <nav class="lecture-pager" aria-label="Lecture navigation bottom">
+        <span class="muted">Lecture 1</span>
+        <span class="muted">—</span>
+        <a href="lecture-02.html">Lecture 2 →</a>
+      </nav>
+
+      <footer class="lecture-footer">
+        <p>
+          Syllabus:
+          <a href="../../../curriculum/courses/CSE-320/syllabus.md">CSE-320 syllabus</a>
+          · Lecture topics:
+          <a href="../../../curriculum/courses/CSE-320/lectures.md">full lecture list</a>
+          ·
+          <a href="index.html">All web lectures</a>
+        </p>
+      </footer>
+    </main>
+
+    <script>
+      (function () {
+        function wireCheckpoint(id, correctText, wrongText) {
+          var fb = document.getElementById("fb-" + id);
+          if (!fb) return;
+          document.querySelectorAll('[data-check="' + id + '"]').forEach(function (b) {
+            b.addEventListener("click", function () {
+              var ok = b.getAttribute("data-choice") === "right";
+              fb.className = "feedback " + (ok ? "success" : "info") + " visible";
+              fb.textContent = ok ? correctText : wrongText;
+            });
+          });
+        }
+        wireCheckpoint(
+          "l1a",
+          "Right: cache sizes and most timing structures are implementation choices, not ISA-level contract details.",
+          "Not quite: L3 size is an implementation feature—portable software generally cannot assume it."
+        );
+        wireCheckpoint(
+          "l1b",
+          "Right: fewer dynamic instructions (same program, better codegen) changes instruction count; CPI and cycle time may or may not move.",
+          "Not quite: recompilation often targets instruction count and sometimes CPI—think about the decomposition."
+        );
+
+        /* ----- Layer accordion (single-open for clarity) ----- */
+        var stack = document.getElementById("layer-stack");
+        if (stack) {
+          var btns = stack.querySelectorAll(".layer-btn");
+          btns.forEach(function (btn) {
+            btn.addEventListener("click", function () {
+              var id = btn.getAttribute("aria-controls");
+              var panel = document.getElementById(id);
+              var expanded = btn.getAttribute("aria-expanded") === "true";
+              btns.forEach(function (b) {
+                b.setAttribute("aria-expanded", "false");
+                var pid = b.getAttribute("aria-controls");
+                var p = document.getElementById(pid);
+                if (p) p.hidden = true;
+              });
+              if (!expanded) {
+                btn.setAttribute("aria-expanded", "true");
+                if (panel) panel.hidden = false;
+              }
+            });
+          });
+        }
+
+        /* ----- Classification quiz ----- */
+        var items = [
+          {
+            text: '"ADD r1, r2, r3" is a legal instruction form with three explicit register operands.',
+            answer: "isa",
+          },
+          {
+            text: "This core completes most integer ALU ops in one pipeline cycle on the hot path.",
+            answer: "uarch",
+          },
+          {
+            text: "User-mode programs may execute the SYSCALL instruction to enter the OS.",
+            answer: "isa",
+          },
+          {
+            text: "The reorder buffer holds up to 224 speculative μops before retirement.",
+            answer: "uarch",
+          },
+        ];
+
+        var container = document.getElementById("classify-container");
+        var scoreEl = document.getElementById("classify-score");
+        var solved = {};
+
+        function renderClassify() {
+          items.forEach(function (item, i) {
+            var row = document.createElement("div");
+            row.className = "classify-row";
+            row.innerHTML =
+              '<p class="statement-text" id="st-' +
+              i +
+              '">' +
+              item.text +
+              "</p>" +
+              '<div class="btn-group" role="group" aria-labelledby="st-' +
+              i +
+              '">' +
+              '<button type="button" class="btn" data-i="' +
+              i +
+              '" data-choice="isa">ISA</button>' +
+              '<button type="button" class="btn" data-i="' +
+              i +
+              '" data-choice="uarch">Microarchitecture</button>' +
+              "</div>" +
+              '<p class="feedback" id="fb-' +
+              i +
+              '" role="status"></p>';
+            container.appendChild(row);
+          });
+
+          container.addEventListener("click", function (e) {
+            var t = e.target;
+            if (t.tagName !== "BUTTON") return;
+            var i = parseInt(t.getAttribute("data-i"), 10);
+            var choice = t.getAttribute("data-choice");
+            var fb = document.getElementById("fb-" + i);
+            var ok = choice === items[i].answer;
+            fb.classList.add("visible");
+            fb.classList.remove("success", "info");
+            fb.classList.add(ok ? "success" : "info");
+            fb.textContent = ok
+              ? "Correct — this belongs on the ISA vs μarch side you chose."
+              : choice === "isa"
+              ? "Not quite — think implementation-specific structures vs the architectural contract."
+              : "Not quite — if it’s fixed by the ISA manual for portable software, it’s ISA-level.";
+            solved[i] = ok;
+            updateScore();
+          });
+        }
+
+        function updateScore() {
+          var n = Object.keys(solved).filter(function (k) {
+            return solved[k];
+          }).length;
+          scoreEl.textContent =
+            n === items.length
+              ? "All correct — you’re distinguishing contract from implementation."
+              : "Progress: " + n + " / " + items.length + " statements classified correctly.";
+        }
+
+        renderClassify();
+
+        /* ----- CPU time ----- */
+        var icEl = document.getElementById("ic-billions");
+        var cpiEl = document.getElementById("cpi");
+        var ghzEl = document.getElementById("ghz");
+        var formulaLive = document.getElementById("formula-live");
+        var cpuMsEl = document.getElementById("cpu-ms");
+        var cyclesBEl = document.getElementById("cycles-b");
+
+        function fmtNum(x, d) {
+          return Number(x.toFixed(d));
+        }
+
+        function updateCpuTime() {
+          var icB = parseFloat(icEl.value, 10);
+          var cpi = parseFloat(cpiEl.value, 10);
+          var ghz = parseFloat(ghzEl.value, 10);
+          document.getElementById("ic-billions-out").textContent = fmtNum(icB, 1);
+          document.getElementById("cpi-out").textContent = fmtNum(cpi, 2);
+          document.getElementById("ghz-out").textContent = fmtNum(ghz, 2);
+
+          var timeS = (icB * cpi) / ghz;
+          var timeMs = timeS * 1000;
+          var cyclesB = icB * cpi;
+
+          cpuMsEl.textContent = fmtNum(timeMs, 3) + " ms";
+          cyclesBEl.textContent = fmtNum(cyclesB, 2);
+
+          formulaLive.innerHTML =
+            'CPU time = <span class="hl">' +
+            fmtNum(icB, 1) +
+            "G</span> instr × <span class=\"hl\">" +
+            fmtNum(cpi, 2) +
+            "</span> cycles/instr ÷ <span class=\"hl\">" +
+            fmtNum(ghz, 2) +
+            "</span> GHz = <span class=\"hl\">" +
+            fmtNum(timeMs, 3) +
+            " ms</span>";
+        }
+
+        ["input", "change"].forEach(function (ev) {
+          icEl.addEventListener(ev, updateCpuTime);
+          cpiEl.addEventListener(ev, updateCpuTime);
+          ghzEl.addEventListener(ev, updateCpuTime);
+        });
+        updateCpuTime();
+
+        /* ----- Roofline ----- */
+        var peakEl = document.getElementById("peak-gflops");
+        var bwEl = document.getElementById("bw-gbs");
+        var aiEl = document.getElementById("ai-slider");
+        var svg = document.getElementById("roofline-svg");
+        var bindingEl = document.getElementById("binding-label");
+
+        function updateRoofline() {
+          var peak = parseFloat(peakEl.value, 10);
+          var bw = parseFloat(bwEl.value, 10);
+          var ai = parseFloat(aiEl.value, 10);
+          document.getElementById("peak-gflops-out").textContent = String(peak);
+          document.getElementById("bw-gbs-out").textContent = String(bw);
+          document.getElementById("ai-out").textContent = fmtNum(ai, 2);
+
+          var achieved = Math.min(peak, ai * bw);
+          var ridgeAi = peak / bw;
+          var memBound = ai < ridgeAi;
+
+          bindingEl.textContent = memBound
+            ? "→ Memory-bandwidth bound"
+            : "→ Compute bound";
+          bindingEl.style.color = memBound ? "#fbbf24" : "#7dd3fc";
+
+          drawRoof(svg, peak, bw, ai, achieved, ridgeAi);
+        }
+
+        function drawRoof(svgEl, peak, bw, aiW, achieved, ridgeAi) {
+          while (svgEl.firstChild) svgEl.removeChild(svgEl.firstChild);
+          var W = 400,
+            H = 220,
+            pad = { l: 48, r: 16, t: 16, b: 44 };
+          var plotW = W - pad.l - pad.r;
+          var plotH = H - pad.t - pad.b;
+
+          var aiMax = 40;
+          var perfMax = Math.max(peak * 1.15, achieved * 1.2, 50);
+
+          function xScale(a) {
+            return pad.l + (a / aiMax) * plotW;
+          }
+          function yScale(p) {
+            return pad.t + plotH - (p / perfMax) * plotH;
+          }
+
+          var grid = document.createElementNS("http://www.w3.org/2000/svg", "g");
+          grid.setAttribute("stroke", "#2d3a4f");
+          grid.setAttribute("stroke-width", "1");
+          for (var g = 0; g <= 4; g++) {
+            var y = pad.t + (plotH * g) / 4;
+            var line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+            line.setAttribute("x1", String(pad.l));
+            line.setAttribute("x2", String(W - pad.r));
+            line.setAttribute("y1", String(y));
+            line.setAttribute("y2", String(y));
+            grid.appendChild(line);
+          }
+          svgEl.appendChild(grid);
+
+          var axis = document.createElementNS("http://www.w3.org/2000/svg", "g");
+          axis.setAttribute("fill", "#8b9bb4");
+          axis.setAttribute("font-size", "11");
+          var xAxis = document.createElementNS("http://www.w3.org/2000/svg", "text");
+          xAxis.setAttribute("x", String(W / 2));
+          xAxis.setAttribute("y", String(H - 12));
+          xAxis.setAttribute("text-anchor", "middle");
+          xAxis.textContent = "Arithmetic intensity (FLOP/byte)";
+          axis.appendChild(xAxis);
+          var yAxis = document.createElementNS("http://www.w3.org/2000/svg", "text");
+          yAxis.setAttribute("x", "14");
+          yAxis.setAttribute("y", String(pad.t + plotH / 2));
+          yAxis.setAttribute("transform", "rotate(-90 14 " + String(pad.t + plotH / 2) + ")");
+          yAxis.textContent = "GFLOP/s";
+          axis.appendChild(yAxis);
+          svgEl.appendChild(axis);
+
+          /* Roof: rising line from 0 to ridge point, then flat */
+          var xRidge = xScale(ridgeAi);
+          var path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+          var yPeak = yScale(peak);
+          var y0 = yScale(0);
+          var d =
+            "M " +
+            xScale(0.02) +
+            " " +
+            y0 +
+            " L " +
+            xRidge +
+            " " +
+            yPeak +
+            " L " +
+            xScale(aiMax) +
+            " " +
+            yPeak;
+          path.setAttribute("d", d);
+          path.setAttribute("fill", "none");
+          path.setAttribute("stroke", "#7dd3fc");
+          path.setAttribute("stroke-width", "2.5");
+          path.setAttribute("stroke-linejoin", "round");
+          svgEl.appendChild(path);
+
+          /* Workload point */
+          var cx = xScale(aiW);
+          var cy = yScale(achieved);
+          var dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+          dot.setAttribute("cx", String(cx));
+          dot.setAttribute("cy", String(cy));
+          dot.setAttribute("r", "8");
+          dot.setAttribute("fill", "#fbbf24");
+          dot.setAttribute("stroke", "#0f1419");
+          dot.setAttribute("stroke-width", "2");
+          dot.setAttribute("cursor", "grab");
+          dot.setAttribute("tabindex", "0");
+          dot.setAttribute("aria-label", "Workload point, draggable horizontally");
+          dot.setAttribute("class", "roofline-dot");
+          svgEl.appendChild(dot);
+        }
+
+        var rooflineInteractReady = false;
+        function attachRooflineInteractionOnce() {
+          if (rooflineInteractReady) return;
+          rooflineInteractReady = true;
+          var dragging = false;
+          var aiMaxChart = 40;
+
+          function setAiFromPointer(clientX) {
+            var rect = svg.getBoundingClientRect();
+            var rx = (clientX - rect.left) / rect.width;
+            var aiNew = Math.min(aiMaxChart, Math.max(0.05, rx * aiMaxChart));
+            aiEl.value = String(aiNew);
+            updateRoofline();
+          }
+
+          svg.addEventListener("mousedown", function (e) {
+            var t = e.target;
+            if (t.classList && t.classList.contains("roofline-dot")) dragging = true;
+          });
+          window.addEventListener("mouseup", function () {
+            dragging = false;
+          });
+          window.addEventListener("mousemove", function (e) {
+            if (!dragging) return;
+            setAiFromPointer(e.clientX);
+          });
+          svg.addEventListener("click", function (e) {
+            var t = e.target;
+            if (t.classList && t.classList.contains("roofline-dot")) return;
+            setAiFromPointer(e.clientX);
+          });
+        }
+
+        ["input", "change"].forEach(function (ev) {
+          peakEl.addEventListener(ev, updateRoofline);
+          bwEl.addEventListener(ev, updateRoofline);
+          aiEl.addEventListener(ev, updateRoofline);
+        });
+        updateRoofline();
+        attachRooflineInteractionOnce();
+      })();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CSE-320 · Lecture 6 · Cache coherence</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../../styles/course-lecture.css" />
+    <style>
+      :root {
+        --lecture-accent: #fcd34d;
+      }
+      .core-panel {
+        padding: 1rem;
+        border-radius: var(--radius-md);
+        border: 1px solid var(--color-border);
+        background: var(--color-bg);
+      }
+      .state-pill {
+        display: inline-block;
+        padding: 0.25rem 0.65rem;
+        border-radius: 999px;
+        font-weight: 700;
+        font-family: var(--font-mono);
+        font-size: 0.85rem;
+        margin-top: 0.5rem;
+      }
+      .state-M {
+        background: rgba(248, 113, 113, 0.2);
+        color: #fca5a5;
+      }
+      .state-S {
+        background: rgba(253, 224, 71, 0.15);
+        color: #fcd34d;
+      }
+      .state-I {
+        background: rgba(148, 163, 184, 0.2);
+        color: #94a3b8;
+      }
+    </style>
+  </head>
+  <body>
+    <a class="lecture-skip" href="#main">Skip to lesson content</a>
+    <header class="lecture-header">
+      <div class="lecture-header-inner">
+        <nav class="lecture-breadcrumb" aria-label="Breadcrumb">
+          <a href="../../../curriculum/course-catalog.md">Curriculum</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-320/syllabus.md">CSE-320</a>
+          · Lecture 6
+        </nav>
+        <div class="lecture-title-block">
+          <h1>Lecture 6 — Cache coherence (intro)</h1>
+          <p class="lecture-meta">Computer Architecture · Online · Interactive</p>
+        </div>
+      </div>
+    </header>
+
+    <main id="main" class="lecture-main">
+      <nav class="lecture-pager" aria-label="Lecture navigation">
+        <a href="lecture-05.html">← Lecture 5</a>
+        <span class="muted">CSE-320 · L6 / 10</span>
+        <a href="lecture-07.html">Lecture 7 →</a>
+      </nav>
+
+                        <section class="lecture-spine" aria-labelledby="lecture-spine-6">
+        <h2 id="lecture-spine-6">Lecture spine</h2>
+        <p class="lecture-spine-source">
+          Mirrors the expanded outline in
+          <a href="../../../curriculum/courses/CSE-320/lectures.md"><code>CSE-320/lectures.md</code></a>
+          (<strong>Lecture 6</strong> — Cache coherence (intro)).
+        </p>
+        <p class="lecture-builds-on">
+          <strong>Builds on:</strong> L5 caches; shared-memory programming <code>CSE-210</code>.
+        </p>
+        <h3 class="teachable-lines-heading">Teachable lines (8)</h3>
+        <ol class="teachable-lines">
+          <li>State <strong>coherence problem</strong>: inconsistent views of same address across cores—example narrative (<code>CSE-210</code>).</li>
+          <li>Sketch <strong>directory vs snooping</strong> protocols intuition—scalability trade-offs named.</li>
+          <li>Explain <strong>MESI</strong> states story—communication traffic implications (<code>CSE-210</code>).</li>
+          <li>Discuss <strong>false sharing</strong>: independent variables same cache line—performance pathology (<code>CSE-210</code>).</li>
+          <li>Link to <strong>memory barriers</strong> necessity—compiler/hardware reordering interactions (<code>CSE-070</code>/<code>210</code>).</li>
+          <li>Honesty: <strong>SC for HLL</strong> vs hardware relaxed models—programming contracts (<code>CSE-210</code>).</li>
+          <li>Performance: coherence traffic can dominate—shape data structures accordingly (<code>CSE-110</code> parallel structures pointer).</li>
+          <li>Security: coherence traffic side channels—awareness pointer (<code>CSE-360</code>).</li>
+        </ol>
+      </section>
+
+      <p class="lead-in">
+        Lecture 5 discussed caches as if one thread touched memory. Real machines run <strong>many
+        threads or processes</strong>; each core may cache data from the same virtual address space. We
+        still assume only basic C: you know <code>int *p</code> can alias memory, but you do
+        <strong>not</strong> need POSIX threads expertise yet—just the idea that two parts of a program
+        could read or write the same memory location.
+      </p>
+      <p class="lead-in" style="margin-top: -0.5rem">
+        Coherence answers: “If Core A writes and Core B reads the same address, what value is B allowed
+        to see?” We tell that story before opening the MSI sandbox—no bus-protocol engineering required.
+      </p>
+      <p class="lead-in" style="margin-top: -0.5rem">
+        Spend time clicking the MSI sandbox slowly—predict the next states aloud before each click. Pattern
+        recognition beats memorizing three letters.
+      </p>
+
+      <div id="c-warmup" class="lecture-warmup">
+        <h2>Start here — one address, many copies</h2>
+        <div class="grounding-box">
+          <h3>Plain C mental picture</h3>
+          <p style="margin: 0">
+            Imagine two functions each doing <code>volatile int *p = shared_addr; *p = ...;</code> If
+            both run on different cores, each core’s cache may hold its own copy of the cache line
+            containing <code>*p</code>. Coherence is the rule set that prevents those copies from
+            disagreeing forever—without requiring you to flush caches manually in normal programs.
+          </p>
+        </div>
+        <h3>The problem in plain English</h3>
+        <p>
+          Memory address <code>X</code> conceptually holds one value. Core 0 loads <code>X</code> into
+          its cache; Core 1 loads <code>X</code> into its cache. Both now have a <strong>copy</strong>.
+          If Core 0 writes <code>X</code>, what should Core 1 observe on its next read?
+        </p>
+        <h3>What coherence guarantees (informally)</h3>
+        <p>
+          <strong>Coherence</strong> (for this course’s intuition) gives you a sensible story:
+          writes eventually become visible to other cores in a way programmers can reason about—via
+          explicit protocol messages that invalidate stale copies or fetch updated values.
+        </p>
+        <h3>Then the formalism (MSI)</h3>
+        <p>
+          Protocols label each cache line with a <strong>state</strong> (here: Modified, Shared,
+          Invalid). Events (read/write) trigger transitions—simulated interactively below.
+        </p>
+        <div class="slow-path">
+          <h4>M / S / I—what to remember before clicking</h4>
+          <p>
+            <strong>I (Invalid):</strong> this core does not have a usable copy—or its copy is stale until
+            refreshed. Think “I must miss or intervene before reading/writing legally.”
+          </p>
+          <p>
+            <strong>S (Shared):</strong> read-only copies may exist elsewhere; writes require upgrading to
+            exclusive ownership (typically invalidating peers). Think “many readers OK.”
+          </p>
+          <p>
+            <strong>M (Modified):</strong> this cache holds the authoritative dirty copy—DRAM may be stale
+            until writeback occurs. Think “exclusive writer.”
+          </p>
+          <p>
+            Real protocols add transient states and directories; MSI is minimal pedagogy scaffolding.
+          </p>
+        </div>
+        <div class="glossary" aria-label="Lecture 6 glossary">
+          <h3>Mini-glossary</h3>
+          <dl>
+            <dt>Coherence (single address)</dt>
+            <dd>What values reads may see after writes when multiple copies of a line exist.</dd>
+            <dt>MSI</dt>
+            <dd>Modified / Shared / Invalid states—simplified snoopy invalidation view used here.</dd>
+            <dt>Invalidation</dt>
+            <dd>Telling other caches a copy is stale after an exclusive write.</dd>
+            <dt>Memory consistency (preview)</dt>
+            <dd>Rules across <em>different</em> addresses (covered in parallel / OS material).</dd>
+          </dl>
+        </div>
+        <div class="checkpoint" role="region" aria-label="Checkpoint: coherence">
+          <h3>Checkpoint — why coherence exists</h3>
+          <p>
+            Without a coherence protocol, which failure mode is the worry?
+          </p>
+          <div class="btn-group">
+            <button class="btn" type="button" data-check="l6a" data-choice="wrong">Slower DRAM refresh</button>
+            <button class="btn btn-primary" type="button" data-check="l6a" data-choice="right">Different cores observing inconsistent values for the same address</button>
+            <button class="btn" type="button" data-check="l6a" data-choice="wrong">The OS forgetting virtual addresses</button>
+          </div>
+          <p class="feedback info visible" id="fb-l6a" style="margin-top: 0.75rem">Choose an option.</p>
+        </div>
+        <div class="checkpoint" role="region" aria-label="Checkpoint: M vs S">
+          <h3>Checkpoint — M vs S</h3>
+          <p>
+            In M/S/I, <strong>Shared (S)</strong> usually means:
+          </p>
+          <div class="btn-group">
+            <button class="btn" type="button" data-check="l6b" data-choice="wrong">The line is dirty in exactly two caches</button>
+            <button class="btn btn-primary" type="button" data-check="l6b" data-choice="right">Read-only copies may exist; no writer holds exclusive modified state</button>
+            <button class="btn" type="button" data-check="l6b" data-choice="wrong">The line is in DRAM only (not cached)</button>
+          </div>
+          <p class="feedback info visible" id="fb-l6b" style="margin-top: 0.75rem">Choose an option.</p>
+        </div>
+      </div>
+
+      <aside class="lecture-outline" aria-labelledby="outline-heading">
+        <h2 id="outline-heading">In this lecture</h2>
+        <ol>
+          <li><a href="#c-warmup">Start here — copies, protocol language, checkpoints</a></li>
+          <li><a href="#c-shared">Shared-memory picture</a></li>
+          <li><a href="#c-msi">MSI transition toy (two cores)</a></li>
+          <li><a href="#c-order">Ordering reminder</a></li>
+          <li><a href="#w320-l6">Worked sd/ld + coherence</a></li>
+          <li><a href="#c-myths">Common misconceptions</a></li>
+          <li><a href="#c-recap">Recap</a></li>
+        </ol>
+      </aside>
+
+      <section id="c-shared" class="concept-section">
+        <h2>2. Why coherence is not “just caches”</h2>
+        <p>
+          Bigger caches change miss rates; coherence is about <strong>correctness across
+          copies</strong>. Protocols track per-line state and generate interconnect traffic (invalidate,
+          downgrade, fetch)—conceptually like messages on a bus or a directory (not simulated here).
+        </p>
+        <p>
+          Think of two draft documents: each editor cached a copy on their laptop. If one editor changes
+          a paragraph, everyone else must stop trusting their old copy. Cache coherence is the hardware
+          analogue for memory lines—except it must be automatic, fast, and invisible to normal C
+          programs that follow the language memory rules.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 124" role="img" aria-labelledby="l6-shared-title">
+            <title id="l6-shared-title">Two cores with private caches on a shared interconnect</title>
+            <desc>Diagram shows core cache pairs linked to memory through interconnect fabric.</desc>
+            <rect x="40" y="36" width="88" height="36" rx="6" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.3" />
+            <rect x="40" y="78" width="88" height="32" rx="6" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="392" y="36" width="88" height="36" rx="6" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.3" />
+            <rect x="392" y="78" width="88" height="32" rx="6" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <line x1="130" y1="94" x2="208" y2="76" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <line x1="390" y1="94" x2="312" y2="76" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="210" y="54" width="100" height="44" rx="8" fill="var(--color-bg)" stroke="var(--color-border)" stroke-width="1.5" />
+            <g class="diagram-labels">
+              <text x="84" y="58" text-anchor="middle" fill="var(--color-text)" font-size="12">Core 0</text>
+              <text x="84" y="98" text-anchor="middle" fill="var(--color-text)" font-size="11">Cache</text>
+              <text x="436" y="58" text-anchor="middle" fill="var(--color-text)" font-size="12">Core 1</text>
+              <text x="436" y="98" text-anchor="middle" fill="var(--color-text)" font-size="11">Cache</text>
+              <text x="260" y="72" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">Interconnect</text>
+              <text x="260" y="88" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">/ memory</text>
+            </g>
+          </svg>
+          <figcaption>
+            Coherence traffic travels between caches (and memory) so copies agree—this is not “just bigger RAM.”
+          </figcaption>
+        </figure>
+        <div class="slow-path">
+          <h4>Traffic you cannot see—but should imagine</h4>
+          <p>
+            When coherence messages fly (invalidate, downgrade, fetch), they consume interconnect
+            bandwidth and time. Microbenchmarks that bounce a line between cores thrash coherence harder than
+            arithmetic suggests—performance can collapse even if “CPU utilization” looks modest.
+          </p>
+        </div>
+      </section>
+
+      <section id="c-msi" class="concept-section">
+        <h2>3. MSI sandbox (toy)</h2>
+        <p>
+          <strong>M</strong>: exclusive dirty (write permission). <strong>S</strong>: shared clean
+          (read-only copies may exist). <strong>I</strong>: invalid / absent.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 138" role="img" aria-labelledby="l6-msi-title">
+            <title id="l6-msi-title">MSI cache line states for one block</title>
+            <desc>Three labeled nodes M modified S shared I invalid with example transitions.</desc>
+            <circle cx="260" cy="48" r="36" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <circle cx="120" cy="96" r="32" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <circle cx="400" cy="96" r="32" fill="var(--color-bg)" stroke="var(--color-border)" stroke-width="1.5" />
+            <path d="M 220 58 L 155 78" stroke="var(--color-text-muted)" stroke-width="1.2" stroke-dasharray="4 3" fill="none" />
+            <path d="M 300 58 L 365 78" stroke="var(--color-text-muted)" stroke-width="1.2" stroke-dasharray="4 3" fill="none" />
+            <g class="diagram-labels">
+              <text x="260" y="54" text-anchor="middle" fill="var(--color-text)" font-size="14" font-weight="600">M</text>
+              <text x="260" y="68" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">exclusive write</text>
+              <text x="120" y="102" text-anchor="middle" fill="var(--color-text)" font-size="14" font-weight="600">S</text>
+              <text x="120" y="114" text-anchor="middle" fill="var(--color-text-muted)" font-size="9">shared read</text>
+              <text x="400" y="102" text-anchor="middle" fill="var(--color-text-muted)" font-size="14" font-weight="600">I</text>
+              <text x="400" y="114" text-anchor="middle" fill="var(--color-text-muted)" font-size="9">invalid</text>
+              <text x="260" y="128" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">Events move between states — try the sandbox below</text>
+            </g>
+          </svg>
+          <figcaption>
+            One line’s state summarizes what this cache may do; protocol rules transition between M, S, and I.
+          </figcaption>
+        </figure>
+        <div class="slow-path">
+          <h4>Suggested click script (first time through)</h4>
+          <ol style="margin: 0.5rem 0 0; padding-left: 1.25rem; color: var(--color-text-muted); font-size: 0.95rem; line-height: 1.55">
+            <li>Reset, then Read on core 0 — watch the line become valid for reads.</li>
+            <li>Read on core 1 — observe sharing vs transitions described in the log.</li>
+            <li>Write on one core — watch exclusivity and peer invalidation.</li>
+            <li>Alternate reads/writes across cores — narrate permissions each step.</li>
+          </ol>
+          <p style="margin: 0.75rem 0 0; color: var(--color-text-muted); font-size: 0.95rem">
+            If the table confuses you, ignore the “Note” column on first pass—only states matter until you
+            are comfortable.
+          </p>
+        </div>
+        <div class="interactive-card" role="region" aria-labelledby="msi-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="msi-title">Drive events on one cache line</h3>
+            <span class="interactive-badge">Simulator</span>
+          </div>
+          <div class="two-col">
+            <div class="core-panel">
+              <strong>Core 0</strong>
+              <div class="state-pill state-I" id="c0s">I</div>
+              <div class="btn-group" style="margin-top: 0.75rem">
+                <button type="button" class="btn" data-core="0" data-op="read">Read</button>
+                <button type="button" class="btn" data-core="0" data-op="write">Write</button>
+              </div>
+            </div>
+            <div class="core-panel">
+              <strong>Core 1</strong>
+              <div class="state-pill state-I" id="c1s">I</div>
+              <div class="btn-group" style="margin-top: 0.75rem">
+                <button type="button" class="btn" data-core="1" data-op="read">Read</button>
+                <button type="button" class="btn" data-core="1" data-op="write">Write</button>
+              </div>
+            </div>
+          </div>
+          <button type="button" class="btn" id="msi-reset" style="margin-top: 1rem">Reset line</button>
+          <div class="data-table-wrap" style="margin-top: 1rem">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Step</th>
+                  <th>Event</th>
+                  <th>Core0</th>
+                  <th>Core1</th>
+                  <th>Note</th>
+                </tr>
+              </thead>
+              <tbody id="msi-log"></tbody>
+            </table>
+          </div>
+          <p class="interactive-hint">
+            <strong>Try:</strong> Read on both → both <code>S</code>. Write on one → other drops to
+            <code>I</code>, writer <code>M</code>.
+          </p>
+        </div>
+      </section>
+
+      <section id="c-order" class="concept-section">
+        <h2>4. Coherence vs memory consistency</h2>
+        <p>
+          Coherence is about single-address ordering of writes; <strong>consistency models</strong>
+          constrain visibility across addresses (TSO, acquire/release, etc.)—often taught with OS and
+          parallel programming (`CSE-210` bridge).
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 118" role="img" aria-labelledby="l6-order-title">
+            <title id="l6-order-title">Coherence for one address versus consistency across addresses</title>
+            <desc>Two columns compare single-address write ordering with multi-address visibility rules.</desc>
+            <rect x="24" y="32" width="210" height="72" rx="10" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="286" y="32" width="210" height="72" rx="10" fill="var(--color-bg)" stroke="var(--color-border)" stroke-width="1.5" />
+            <g class="diagram-labels">
+              <text x="129" y="56" text-anchor="middle" fill="var(--color-text)" font-size="13">Coherence</text>
+              <text x="129" y="78" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">Order of writes to one line / address</text>
+              <text x="391" y="56" text-anchor="middle" fill="var(--color-text)" font-size="13">Consistency</text>
+              <text x="391" y="78" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">Visibility rules across addresses &amp; ops</text>
+            </g>
+          </svg>
+          <figcaption>
+            Both matter for parallel correctness: coherence is local to a word/line; consistency governs wider stories.
+          </figcaption>
+        </figure>
+        <div class="slow-path">
+          <h4>Why both topics exist</h4>
+          <p>
+            Coherence fixes “do all observers agree on address A over time?” Consistency adds “when loads
+            from address B can observe writes to address A after locks/unlocks?” You need both stories for
+            lock-free structures—this course only names the distinction so future OS / parallel courses
+            feel connected.
+          </p>
+        </div>
+      </section>
+
+      <section id="w320-l6" class="concept-section" aria-labelledby="w320-l6-h">
+        <h2 id="w320-l6-h">5. Worked example — two cores, one line: <code>sd</code> / <code>ld</code> story</h2>
+        <p>
+          Coherence is about the <strong>same memory line</strong> (aligned block) present in more than one private
+          cache. RISC-V load/store opcodes are unchanged; the <strong>protocol</strong> arbitrates who may hold
+          <code>Modified</code> vs <code>Shared</code> vs <code>Invalid</code> (MESI family).
+        </p>
+        <pre class="asm-listing"><span class="cmt"># Core 0: write-through software view; hardware negotiates cache line states</span>
+sd   t0, 0(s0)      <span class="cmt"># store doubleword — may upgrade line to M, invalidate other copies</span>
+<span class="cmt"># Core 1: later read</span>
+ld   t1, 0(s1)      <span class="cmt"># if line was M elsewhere, directory/snoop supplies value + moves to S or similar</span></pre>
+        <table class="exec-trace">
+          <thead>
+            <tr>
+              <th scope="col">Event</th>
+              <th scope="col">Why it costs traffic</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>First writer wins exclusivity</td>
+              <td>Other copies invalidated/downgraded so only one M at a time for the line.</td>
+            </tr>
+            <tr>
+              <td>False sharing</td>
+              <td>Independent scalars in one line still share coherence granularity—CSE-110 data layout echo.</td>
+            </tr>
+          </tbody>
+        </table>
+        <p style="font-size: 0.9rem; color: var(--color-text-muted)">
+          The simulator in this section’s lab is smaller than silicon—use it for state transitions, not bus cycle counts.
+        </p>
+      </section>
+
+      <section id="c-myths" class="concept-section" aria-labelledby="h-m6">
+        <h2 id="h-m6">6. Common misconceptions</h2>
+        <p style="color: var(--color-text-muted); margin-bottom: 1rem">
+          Parallel hardware is easy to misunderstand because correctness has two layers: per-address
+          coherence + cross-address ordering rules.
+        </p>
+        <div class="misconception-box" style="margin-top: 0">
+          <h3>“Coherence makes every program thread-safe for free.”</h3>
+          <p>
+            Coherence is about <strong>value visibility</strong> for a line; you still need
+            synchronization and a consistency model for general parallel correctness.
+          </p>
+          <p>
+            Example: two threads incrementing a shared counter without atomics still race—even if every read
+            eventually sees some prior write—because “read-modify-write” is not one coherent transaction.
+          </p>
+        </div>
+        <div class="misconception-box">
+          <h3>“MSI in this lab is a complete snoop protocol.”</h3>
+          <p>
+            It is a <strong>teaching</strong> slice (two cores, one line); real machines add states,
+            directories, races, and ordering rules.
+          </p>
+          <p>
+            Large servers often use directories to avoid broadcasting every event—behavior differs, the
+            questions (“who may write?”) remain.
+          </p>
+        </div>
+        <div class="misconception-box">
+          <h3>“A write to a Shared line is silent.”</h3>
+          <p>
+            The writer typically needs to obtain exclusive permission—invalidations/downgrades and
+            traffic follow, even for small writes.
+          </p>
+          <p>
+            Tiny stores still negotiate ownership—coherence is not “free” just because the store targets
+            one byte inside a cache line.
+          </p>
+        </div>
+      </section>
+
+      <section id="c-recap" class="lecture-recap" aria-labelledby="h-r6">
+        <h2 id="h-r6">7. Recap</h2>
+        <p style="margin: 0 0 0.75rem; font-size: 0.95rem; color: var(--color-text-muted)">
+          Close the laptop, sketch M/S/I on paper from memory, then reopen the simulator to verify—active
+          recall beats rereading.
+        </p>
+        <ul>
+          <li>Why <strong>multiple private caches</strong> need rules for a single address.</li>
+          <li>What <strong>M / S / I</strong> mean in the toy simulator and what events change them.</li>
+          <li>How <strong>coherence (per address)</strong> relates to, but is not the same as, <strong>memory consistency</strong>.</li>
+          <li>Why invisible interconnect traffic can dominate performance on sharing-heavy code.</li>
+        </ul>
+        <p style="margin: 1rem 0 0; font-size: 0.9rem; color: var(--color-text-muted)">
+          Next: <a href="lecture-07.html">Lecture 7</a> (parallelism models).
+        </p>
+      </section>
+
+      <nav class="lecture-pager" aria-label="Lecture navigation bottom">
+        <a href="lecture-05.html">← Lecture 5</a>
+        <span class="muted">Lecture 6</span>
+        <a href="lecture-07.html">Lecture 7 →</a>
+      </nav>
+
+      <footer class="lecture-footer">
+        <p>
+          <a href="../../../curriculum/courses/CSE-320/syllabus.md">Syllabus</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-320/lectures.md">Topic list</a>
+        </p>
+      </footer>
+    </main>
+
+    <script>
+      (function () {
+        function wireCheckpoint(id, correctText, wrongText) {
+          var fb = document.getElementById("fb-" + id);
+          if (!fb) return;
+          document.querySelectorAll('[data-check="' + id + '"]').forEach(function (b) {
+            b.addEventListener("click", function () {
+              var ok = b.getAttribute("data-choice") === "right";
+              fb.className = "feedback " + (ok ? "success" : "info") + " visible";
+              fb.textContent = ok ? correctText : wrongText;
+            });
+          });
+        }
+        wireCheckpoint(
+          "l6a",
+          "Right: the scary story is “two caches disagree on what this address means” unless messages enforce rules.",
+          "Not quite: focus on per-address correctness of observed values."
+        );
+        wireCheckpoint(
+          "l6b",
+          "Right: S is a clean, shared-read state in MSI intuition—M is the exclusive/dirty case.",
+          "Not quite: revisit M (exclusive write) vs S (read-only among copies) vs I (not valid)."
+        );
+
+        var st = ["I", "I"];
+        var step = 0;
+        var logBody = document.getElementById("msi-log");
+
+        function pill(el, s) {
+          el.textContent = s;
+          el.className = "state-pill state-" + s;
+        }
+
+        function appendLog(note, e0, e1, msg) {
+          step++;
+          var tr = document.createElement("tr");
+          tr.innerHTML =
+            "<td>" +
+            step +
+            "</td><td>" +
+            note +
+            "</td><td>" +
+            e0 +
+            "</td><td>" +
+            e1 +
+            "</td><td style=\"text-align:left;font-size:0.75rem\">" +
+            msg +
+            "</td>";
+          logBody.appendChild(tr);
+        }
+
+        function render() {
+          pill(document.getElementById("c0s"), st[0]);
+          pill(document.getElementById("c1s"), st[1]);
+        }
+
+        function apply(core, op) {
+          var other = 1 - core;
+          var c = core;
+          var o = other;
+          if (op === "read") {
+            if (st[c] === "M" || st[c] === "S") {
+              appendLog("P" + c + " read", st[0], st[1], "Hit (valid read in M or S).");
+              render();
+              return;
+            }
+            if (st[o] === "M") {
+              st[o] = "S";
+              st[c] = "S";
+              appendLog(
+                "P" + c + " read",
+                st[0],
+                st[1],
+                "Fetch; downgrade other from M→S."
+              );
+            } else if (st[o] === "S") {
+              st[c] = "S";
+              appendLog("P" + c + " read", st[0], st[1], "Fetch shared; both S.");
+            } else {
+              st[c] = "S";
+              appendLog("P" + c + " read", st[0], st[1], "Load from memory; S.");
+            }
+          } else {
+            if (st[c] === "M") {
+              appendLog("P" + c + " write", st[0], st[1], "Already exclusive.");
+              render();
+              return;
+            }
+            if (st[o] === "M") {
+              st[o] = "I";
+              st[c] = "M";
+              appendLog("P" + c + " write", st[0], st[1], "Invalidate other’s M; gain M.");
+            } else if (st[o] === "S") {
+              st[o] = "I";
+              st[c] = "M";
+              appendLog("P" + c + " write", st[0], st[1], "Invalidate shared copy.");
+            } else {
+              st[c] = "M";
+              appendLog("P" + c + " write", st[0], st[1], "Miss → upgrade to M.");
+            }
+          }
+          render();
+        }
+
+        document.querySelectorAll("[data-core]").forEach(function (b) {
+          b.addEventListener("click", function () {
+            apply(parseInt(b.getAttribute("data-core"), 10), b.getAttribute("data-op"));
+          });
+        });
+
+        document.getElementById("msi-reset").addEventListener("click", function () {
+          st = ["I", "I"];
+          step = 0;
+          logBody.innerHTML = "";
+          render();
+        });
+
+        render();
+      })();
+    </script>
+  </body>
+</html>

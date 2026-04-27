@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CSE-320 · Lecture 7 · Parallelism models</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../../styles/course-lecture.css" />
+    <style>
+      :root {
+        --lecture-accent: #c4b5fd;
+      }
+    </style>
+  </head>
+  <body>
+    <a class="lecture-skip" href="#main">Skip to lesson content</a>
+    <header class="lecture-header">
+      <div class="lecture-header-inner">
+        <nav class="lecture-breadcrumb" aria-label="Breadcrumb">
+          <a href="../../../curriculum/course-catalog.md">Curriculum</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-320/syllabus.md">CSE-320</a>
+          · Lecture 7
+        </nav>
+        <div class="lecture-title-block">
+          <h1>Lecture 7 — Parallelism models</h1>
+          <p class="lecture-meta">Computer Architecture · Online · Interactive</p>
+        </div>
+      </div>
+    </header>
+
+    <main id="main" class="lecture-main">
+      <nav class="lecture-pager" aria-label="Lecture navigation">
+        <a href="lecture-06.html">← Lecture 6</a>
+        <span class="muted">CSE-320 · L7 / 10</span>
+        <a href="lecture-08.html">Lecture 8 →</a>
+      </nav>
+
+                        <section class="lecture-spine" aria-labelledby="lecture-spine-7">
+        <h2 id="lecture-spine-7">Lecture spine</h2>
+        <p class="lecture-spine-source">
+          Mirrors the expanded outline in
+          <a href="../../../curriculum/courses/CSE-320/lectures.md"><code>CSE-320/lectures.md</code></a>
+          (<strong>Lecture 7</strong> — Parallelism models).
+        </p>
+        <p class="lecture-builds-on">
+          <strong>Builds on:</strong> L4–6 execution + memory; <code>CSE-110</code> algorithms parallel hooks.
+        </p>
+        <h3 class="teachable-lines-heading">Teachable lines (8)</h3>
+        <ol class="teachable-lines">
+          <li>Catalog <strong>SIMD</strong>, <strong>multicore</strong>, <strong>SMT</strong>—orthogonal axes often confused (<code>CSE-090</code>).</li>
+          <li>Teach <strong>vectorization</strong> basics: lanes, masks, alignment—compiler auto-vectorization limits (<code>CSE-255</code>).</li>
+          <li>Discuss <strong>thread-level parallelism</strong> vs <strong>data parallelism</strong> trade-offs (<code>CSE-210</code>).</li>
+          <li>Introduce <strong>roofline model</strong> intuition: compute vs memory bound—bottleneck diagnosis (<code>CSE-090</code>).</li>
+          <li>Acknowledge <strong>Amdahl</strong> again for parallel fraction—diminishing returns realism (<code>CSE-110</code>).</li>
+          <li>Power angle preview: dark silicon motivations—tie <code>L8</code>.</li>
+          <li>Ethics: <strong>benchmark parallel cheat</strong> via unfair scheduling—report methodology (<code>CSE-260</code>).</li>
+          <li>Exercise: classify kernels as compute/memory bound qualitatively—reasoning practice.</li>
+        </ol>
+      </section>
+
+      <p class="lead-in">
+        “Go faster” can mean different things in hardware. This lecture compares three ideas—vector
+        instructions, multiple cores, and hardware multithreading—using only intuitions you could get
+        from writing C loops. We do <strong>not</strong> assume OpenMP, GPU programming, or SIMD
+        intrinsics (<code>__m256</code>, etc.); those are optional accelerators built on top of the
+        pictures here.
+      </p>
+      <p class="lead-in" style="margin-top: -0.5rem">
+        When you write <code>for (i = 0; i &lt; n; i++) c[i] = a[i] + b[i];</code>, you express
+        data parallelism in C; SIMD is one way the machine might run that loop faster if the pattern
+        matches what vector hardware likes.
+      </p>
+      <p class="lead-in" style="margin-top: -0.5rem">
+        Hardware parallelism taxonomy confuses almost everyone at first—expect to read this lecture twice:
+        once for vocabulary, once while moving sliders and narrating bottlenecks (compute vs bandwidth vs
+        Amdahl-style serial sections).
+      </p>
+
+      <div id="c-warmup" class="lecture-warmup">
+        <h2>Start here — three kinds of parallelism</h2>
+        <div class="grounding-box">
+          <h3>Who this is for</h3>
+          <p style="margin: 0">
+            Comfortable with arrays and loops in C. Not assumed: parallel frameworks, topology of NUMA
+            servers, or assembly-level vector registers. Sliders below are deliberately toy-normalized to
+            teach tradeoffs, not to predict AWS billings.
+          </p>
+        </div>
+        <h3>Data parallelism (SIMD / vector)</h3>
+        <p>
+          One instruction says “add these eight pairs of numbers,” instead of eight separate add
+          instructions. Great when all elements do the same thing (dense linear algebra).
+        </p>
+        <h3>Thread-level parallelism (multicore)</h3>
+        <p>
+          Multiple <strong>cores</strong> can run independent instruction streams at the same time—if
+          your software exposes parallel tasks and memory bandwidth allows it.
+        </p>
+        <h3>SMT (hardware threads sharing one core)</h3>
+        <p>
+          Two logical threads might share fetch/decode/execution resources to hide stalls (one thread
+          waits on memory while another computes). Throughput gains depend on whether threads compete
+          or complement.
+        </p>
+        <div class="slow-path">
+          <h4>Deciding which picture applies to your C program (rough cuts)</h4>
+          <p>
+            <strong>SIMD-first:</strong> inner loops are tight, data-parallel, branch-light—think dense
+            numeric kernels. <strong>Multicore-first:</strong> independent tasks / embarrassingly parallel
+            loops partitioned manually or by a runtime. <strong>SMT-first:</strong> one thread stalls often
+            (cache misses) while another has ready instructions—harder to engineer but cheap in silicon.
+          </p>
+          <p>
+            Real apps mix all three—sequence matters: vectorize inner loops, parallelize outer loops, rely
+            on SMT only for leftover slack.
+          </p>
+        </div>
+        <div class="glossary" aria-label="Lecture 7 glossary">
+          <h3>Mini-glossary</h3>
+          <dl>
+            <dt>SIMD / vector</dt>
+            <dd>One instruction applies to many data elements in parallel (lanes).</dd>
+            <dt>Thread-level (multicore)</dt>
+            <dd>True hardware parallelism across independent instruction streams (when software exposes it).</dd>
+            <dt>SMT (hyper-threading style)</dt>
+            <dd>More than one logical thread shares one core’s resources to improve utilization.</dd>
+            <dt>Speedup / throughput</dt>
+            <dd>Often sub-linear because of Amdahl limits, memory bandwidth, and sharing conflicts.</dd>
+          </dl>
+        </div>
+        <div class="checkpoint" role="region" aria-label="Checkpoint: SIMD">
+          <h3>Checkpoint — SIMD best case</h3>
+          <p>
+            SIMD/vector is most natural when:
+          </p>
+          <div class="btn-group">
+            <button class="btn" type="button" data-check="l7a" data-choice="wrong">Control flow diverges on almost every element</button>
+            <button class="btn btn-primary" type="button" data-check="l7a" data-choice="right">Many elements do the same operation in lockstep (dense regular loops)</button>
+            <button class="btn" type="button" data-check="l7a" data-choice="wrong">The program is dominated by system calls</button>
+          </div>
+          <p class="feedback info visible" id="fb-l7a" style="margin-top: 0.75rem">Choose an option.</p>
+        </div>
+        <div class="checkpoint" role="region" aria-label="Checkpoint: SMT">
+          <h3>Checkpoint — SMT</h3>
+          <p>
+            SMT is primarily a technique to:
+          </p>
+          <div class="btn-group">
+            <button class="btn" type="button" data-check="l7b" data-choice="wrong">Add a second L3 cache to every die</button>
+            <button class="btn btn-primary" type="button" data-check="l7b" data-choice="right">Hide stalls by sharing a core when threads have complementary resource needs</button>
+            <button class="btn" type="button" data-check="l7b" data-choice="wrong">Guarantee double IPC always</button>
+          </div>
+          <p class="feedback info visible" id="fb-l7b" style="margin-top: 0.75rem">Choose an option.</p>
+        </div>
+      </div>
+
+      <aside class="lecture-outline" aria-labelledby="outline-heading">
+        <h2 id="outline-heading">In this lecture</h2>
+        <ol>
+          <li><a href="#c-warmup">Start here — SIMD, cores, SMT, checkpoints</a></li>
+          <li><a href="#c-simd">SIMD vs thread-level parallelism</a></li>
+          <li><a href="#c-smt">SMT vs multicore trade space</a></li>
+          <li><a href="#c-roof">Roofline reminder</a></li>
+          <li><a href="#w320-l7">Worked scalar vs vector</a></li>
+          <li><a href="#c-myths">Common misconceptions</a></li>
+          <li><a href="#c-recap">Recap</a></li>
+        </ol>
+      </aside>
+
+      <section id="c-simd" class="concept-section">
+        <h2>2. SIMD lanes</h2>
+        <p>
+          <strong>SIMD</strong> means “single instruction, multiple data”: one instruction tells the
+          hardware to update many lane values in parallel (add eight pairs, compare sixteen bytes,
+          …). That only helps when the program really performs the same operation across many elements;
+          irregular control flow makes SIMD harder to use.
+        </p>
+        <p>
+          In C terms, SIMD likes loops where every iteration does the same thing to
+          <code>a[i]</code>, <code>b[i]</code>, … If your loop has many <code>if</code> branches per
+          element (“only add when predicate holds”), the hardware may struggle to keep lanes busy—some
+          lanes sit idle while others work (masking/predication story for a future course).
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 140" role="img" aria-labelledby="l7-simd-title">
+            <title id="l7-simd-title">One SIMD instruction operating on multiple lanes of data</title>
+            <desc>Single opcode fans out to parallel lane operations on array elements.</desc>
+            <rect x="60" y="44" width="88" height="44" rx="8" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <line x1="152" y1="66" x2="188" y2="66" stroke="var(--lecture-accent)" stroke-width="2" />
+            <polygon points="188,66 198,61 198,71" fill="var(--lecture-accent)" />
+            <rect x="210" y="36" width="52" height="28" rx="4" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="272" y="36" width="52" height="28" rx="4" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="334" y="36" width="52" height="28" rx="4" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="396" y="36" width="52" height="28" rx="4" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="210" y="76" width="52" height="28" rx="4" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="272" y="76" width="52" height="28" rx="4" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="334" y="76" width="52" height="28" rx="4" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="396" y="76" width="52" height="28" rx="4" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <g class="diagram-labels">
+              <text x="104" y="72" text-anchor="middle" fill="var(--color-text)" font-size="13">1 SIMD op</text>
+              <text x="308" y="124" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">Lanes update in parallel when the pattern is uniform</text>
+            </g>
+          </svg>
+          <figcaption>
+            SIMD packs several element operations into one wide instruction—speedup needs vectorizable loops.
+          </figcaption>
+        </figure>
+        <div class="slow-path">
+          <h4>Vector width slider: read the hint like a story</h4>
+          <p>
+            Increasing lanes raises peak throughput only if the fraction of vectorizable work is high.
+            Slide “fraction vectorizable” down—idealized speedup collapses toward 1× even with infinite
+            lanes (Amdahl’s shadow at the loop level).
+          </p>
+        </div>
+        <div class="interactive-card" role="region" aria-labelledby="simd-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="simd-title">Vector width vs scalar</h3>
+            <span class="interactive-badge">Calculator</span>
+          </div>
+          <div class="slider-row">
+            <label for="lanes">
+              SIMD lanes (elements per op)
+              <span class="value-pill" id="lanes-out">8</span>
+            </label>
+            <input type="range" id="lanes" min="1" max="32" step="1" value="8" />
+          </div>
+          <div class="slider-row">
+            <label for="scalar-pct">
+              Fraction of work vectorizable (0–1)
+              <span class="value-pill" id="scal-out">0.70</span>
+            </label>
+            <input type="range" id="scalar-pct" min="0" max="1" step="0.05" value="0.7" />
+          </div>
+          <p class="interactive-hint" id="simd-hint" aria-live="polite"></p>
+        </div>
+      </section>
+
+      <section id="c-smt" class="concept-section">
+        <h2>3. Multicore vs SMT</h2>
+        <p>
+          <strong>Multicore</strong> replicates cores (area cost). <strong>SMT</strong> shares a core’s
+          frontend/backend among threads to hide stalls—throughput gains depend on complementary
+          resource usage.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 150" role="img" aria-labelledby="l7-smt-title">
+            <title id="l7-smt-title">Multicore duplicates pipelines while SMT shares one core</title>
+            <desc>Left shows two separate core boxes; right shows one core feeding two threads.</desc>
+            <rect x="40" y="44" width="100" height="88" rx="10" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.8" />
+            <rect x="160" y="44" width="100" height="88" rx="10" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.8" />
+            <rect x="310" y="44" width="180" height="88" rx="10" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.8" />
+            <g class="diagram-labels">
+              <text x="130" y="28" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">Multicore</text>
+              <text x="90" y="92" text-anchor="middle" fill="var(--color-text)" font-size="12">Core A</text>
+              <text x="210" y="92" text-anchor="middle" fill="var(--color-text)" font-size="12">Core B</text>
+              <text x="390" y="28" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">SMT (2 threads)</text>
+              <text x="400" y="76" text-anchor="middle" fill="var(--color-text)" font-size="12">Shared pipeline</text>
+              <text x="360" y="108" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">Thread 1</text>
+              <text x="440" y="108" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">Thread 2</text>
+              <text x="260" y="142" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">More cores replicate hardware; SMT shares it to hide stalls</text>
+            </g>
+          </svg>
+          <figcaption>
+            Multicore adds independent pipelines; SMT interleaves threads on one core’s resources.
+          </figcaption>
+        </figure>
+        <div class="slow-path">
+          <h4>Multicore vs SMT sliders—what changes meaning?</h4>
+          <p>
+            Raising <strong>cores</strong> replicates entire pipelines—true duplicate hardware for
+            independent programs or tasks. Raising <strong>threads per core</strong> shares one pipeline’s
+            resources—may raise throughput when threads complement, may thrash when both fight for the same
+            execution ports or L1 bandwidth.
+          </p>
+          <p>
+            Efficiency slider models contention: 1.0 means perfect sharing harmony; lower values mean SMT
+            pairs interfere (two memory-heavy threads often hurt each other).
+          </p>
+        </div>
+        <div class="interactive-card" role="region" aria-labelledby="smt-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="smt-title">Throughput toy model</h3>
+            <span class="interactive-badge">Sliders</span>
+          </div>
+          <div class="slider-row">
+            <label for="cores">
+              Physical cores
+              <span class="value-pill" id="cores-out">8</span>
+            </label>
+            <input type="range" id="cores" min="1" max="32" step="1" value="8" />
+          </div>
+          <div class="slider-row">
+            <label for="smt">
+              Threads per core (SMT)
+              <span class="value-pill" id="smt-out">2</span>
+            </label>
+            <input type="range" id="smt" min="1" max="4" step="1" value="2" />
+          </div>
+          <div class="slider-row">
+            <label for="eff">
+              Per-thread efficiency when SMT>1 (resource sharing)
+              <span class="value-pill" id="eff-out">0.78</span>
+            </label>
+            <input type="range" id="eff" min="0.4" max="1" step="0.02" value="0.78" />
+          </div>
+          <div class="metric-grid">
+            <div>
+              <div class="metric-label">Relative throughput (toy)</div>
+              <div class="metric-big" id="thr-out">12.5</div>
+            </div>
+          </div>
+          <p class="interactive-hint">
+            Modeled as <code>cores × threads × efficiency</code>—real speedup requires scalable
+            software and memory bandwidth.
+          </p>
+        </div>
+      </section>
+
+      <section id="c-roof" class="concept-section">
+        <h2>4. Roofline intuition</h2>
+        <p>
+          Parallel hardware doesn’t help if the workload is memory-bandwidth bound—revisit Lecture 1’s
+          roofline sandbox for intensity vs peaks.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 124" role="img" aria-labelledby="l7-roof-title">
+            <title id="l7-roof-title">Many cores streaming memory hit a shared bandwidth ceiling</title>
+            <desc>Several cores connect through memory controller with finite bandwidth arrow.</desc>
+            <rect x="40" y="48" width="56" height="40" rx="6" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="110" y="48" width="56" height="40" rx="6" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="180" y="48" width="56" height="40" rx="6" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <line x1="248" y1="68" x2="318" y2="68" stroke="var(--lecture-accent)" stroke-width="3" />
+            <polygon points="318,68 308,62 308,74" fill="var(--lecture-accent)" />
+            <rect x="324" y="42" width="156" height="52" rx="10" fill="var(--color-bg)" stroke="var(--color-border)" stroke-width="2" />
+            <g class="diagram-labels">
+              <text x="68" y="72" text-anchor="middle" fill="var(--color-text)" font-size="11">C0</text>
+              <text x="138" y="72" text-anchor="middle" fill="var(--color-text)" font-size="11">C1</text>
+              <text x="208" y="72" text-anchor="middle" fill="var(--color-text)" font-size="11">…</text>
+              <text x="402" y="68" text-anchor="middle" fill="var(--color-text-muted)" font-size="12">DRAM bandwidth</text>
+              <text x="402" y="84" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">finite pins / controllers</text>
+              <text x="260" y="112" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">More streams compete for the same byte-per-second budget</text>
+            </g>
+          </svg>
+          <figcaption>
+            Parallel compute stops helping when every core already saturates off-chip bandwidth (roofline bind).
+          </figcaption>
+        </figure>
+        <div class="slow-path">
+          <h4>Parallelism cannot defeat the memory roof</h4>
+          <p>
+            Adding cores multiplies compute throughput, but if every core streams through RAM, you slam into
+            pin bandwidth—performance scales sub-linearly or stalls entirely. Always ask: “Do I have
+            bytes/sec headroom for another thread?” before blaming ‘not enough cores.’
+          </p>
+        </div>
+        <div class="interactive-card" role="region">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title">Cross-link</h3>
+            <span class="interactive-badge">Jump</span>
+          </div>
+          <p style="margin-top: 0">
+            Open <a href="lecture-01.html">Lecture 1 — roofline-lite sandbox</a> in another tab and
+            compare a <strong>memory-bound</strong> vs <strong>compute-bound</strong> point here.
+          </p>
+        </div>
+      </section>
+
+      <section id="w320-l7" class="concept-section" aria-labelledby="w320-l7-h">
+        <h2 id="w320-l7-h">5. Worked example — same math, two machines: scalar RV loop vs vector “one shot”</h2>
+        <p>
+          <strong>Data-parallel</strong> kernels are often expressible as either many scalar RISC-V ops (easy to
+          read in disassembly) or <strong>packed SIMD / vector</strong> ops (fewer dynamic instruction retirements, more
+          hazard rules). This is orthogonal to “multicore,” which replicates whole cores.
+        </p>
+        <h3 class="segment-subhead" id="w320-l7-s">A — element-wise scalar (conceptual 1-D)</h3>
+        <pre class="asm-listing">loop:
+    lw   t0, 0(s0)
+    addi t0, t0, 1
+    sw   t0, 0(s0)
+    addi s0, s0, 4
+    blt  s0, s1, loop</pre>
+        <h3 class="segment-subhead" id="w320-l7-v">B — vector / SIMD (names only: RVV or fixed-width pack)</h3>
+        <pre class="asm-listing">vsetivli  zero, 8, e32, m1, ta, ma
+    vle32.v  v0, (a0)      <span class="cmt"># load 8 elements</span>
+    vadd.vi  v0, v0, 1
+    vse32.v  v0, (a0)</pre>
+        <p style="font-size: 0.9rem; color: var(--color-text-muted)">
+          The roofline in Lecture 1/7 is where you test whether you are <strong>compute-</strong> or
+          <strong>memory-</strong> limited after choosing scalar vs vector and core count.
+        </p>
+      </section>
+
+      <section id="c-myths" class="concept-section" aria-labelledby="h-m7">
+        <h2 id="h-m7">6. Common misconceptions</h2>
+        <p style="color: var(--color-text-muted); margin-bottom: 1rem">
+          Parallelism marketing loves big numbers (“256 SIMD bits!”). Replace hype with three questions: Is
+          there parallel work? Is there bandwidth? Is there a serial bottleneck?
+        </p>
+        <div class="misconception-box" style="margin-top: 0">
+          <h3>“2× SMT means 2× speedup.”</h3>
+          <p>
+            SMT can improve <strong>throughput per core</strong> when threads complement; they can
+            also fight for the same ports and cache space.
+          </p>
+          <p>
+            Operating systems schedule many threads—some workloads see ~0% gain from SMT, others see
+            noticeable uplift when one thread stalls on DRAM and another fills execution slots.
+          </p>
+        </div>
+        <div class="misconception-box">
+          <h3>“8 SIMD lanes make every program 8× faster.”</h3>
+          <p>
+            Vector speedup is limited by vectorizable fraction, memory bandwidth, and gather/scatter
+            or divergence.
+          </p>
+          <p>
+            Real loops contain reductions, branches, misaligned pointers, and calling helpers—each can
+            fall back to scalar tails that dilute ideal lane utilization.
+          </p>
+        </div>
+        <div class="misconception-box">
+          <h3>“More cores always beat smarter cores.”</h3>
+          <p>
+            Memory bandwidth, synchronization, and serial sections cap scaling—sometimes wider SIMD or
+            better locality wins more.
+          </p>
+          <p>
+            Amdahl-style serial regions dominate when only 5% of work is sequential—you cannot hide that
+            with arbitrary core count; you need algorithm changes.
+          </p>
+        </div>
+      </section>
+
+      <section id="c-recap" class="lecture-recap" aria-labelledby="h-r7">
+        <h2 id="h-r7">7. Recap</h2>
+        <p style="margin: 0 0 0.75rem; font-size: 0.95rem; color: var(--color-text-muted)">
+          Teach-back exercise: describe SIMD vs multicore vs SMT to someone who knows only C loops—use array
+          examples for SIMD, independent threads for multicore, stall hiding for SMT.
+        </p>
+        <ul>
+          <li>How <strong>SIMD</strong>, <strong>multicore</strong>, and <strong>SMT</strong> differ and what each is “for.”</li>
+          <li>Why the <strong>roofline</strong> still matters when you add parallel hardware (bandwidth bound).</li>
+          <li>How vectorizable fraction caps SIMD wins even with wide lanes.</li>
+          <li>Why multicore throughput still obeys memory bandwidth and contention stories.</li>
+        </ul>
+        <p style="margin: 1rem 0 0; font-size: 0.9rem; color: var(--color-text-muted)">
+          Next: <a href="lecture-08.html">Lecture 8</a> (power and efficiency).
+        </p>
+      </section>
+
+      <nav class="lecture-pager" aria-label="Lecture navigation bottom">
+        <a href="lecture-06.html">← Lecture 6</a>
+        <span class="muted">Lecture 7</span>
+        <a href="lecture-08.html">Lecture 8 →</a>
+      </nav>
+
+      <footer class="lecture-footer">
+        <p>
+          <a href="../../../curriculum/courses/CSE-320/syllabus.md">Syllabus</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-320/lectures.md">Topic list</a>
+        </p>
+      </footer>
+    </main>
+
+    <script>
+      (function () {
+        function wireCheckpoint(id, correctText, wrongText) {
+          var fb = document.getElementById("fb-" + id);
+          if (!fb) return;
+          document.querySelectorAll('[data-check="' + id + '"]').forEach(function (b) {
+            b.addEventListener("click", function () {
+              var ok = b.getAttribute("data-choice") === "right";
+              fb.className = "feedback " + (ok ? "success" : "info") + " visible";
+              fb.textContent = ok ? correctText : wrongText;
+            });
+          });
+        }
+        wireCheckpoint(
+          "l7a",
+          "Right: dense uniform loops are the happy path for vectorization; divergence hurts SIMD badly.",
+          "Not quite: think same op across many elements vs irregular control."
+        );
+        wireCheckpoint(
+          "l7b",
+          "Right: SMT is about filling otherwise-idle resource slots on one core, not a second package.",
+          "Not quite: SMT is not guaranteed linear speedup—sharing has limits and hazards."
+        );
+
+        function updSimd() {
+          var lanes = parseInt(document.getElementById("lanes").value, 10);
+          var v = parseFloat(document.getElementById("scalar-pct").value, 10);
+          document.getElementById("lanes-out").textContent = String(lanes);
+          document.getElementById("scal-out").textContent = v.toFixed(2);
+          var speedup = 1 / ((1 - v) + v / lanes);
+          document.getElementById("simd-hint").innerHTML =
+            "Idealized speedup vs scalar if <strong>" +
+            Math.round(v * 100) +
+            "%</strong> of work vectorizes across <strong>" +
+            lanes +
+            "</strong> lanes: ~<strong>" +
+            speedup.toFixed(2) +
+            "×</strong> (ignores loads, masking, divergence).";
+        }
+        document.getElementById("lanes").addEventListener("input", updSimd);
+        document.getElementById("scalar-pct").addEventListener("input", updSimd);
+        updSimd();
+
+        function updThr() {
+          var c = parseInt(document.getElementById("cores").value, 10);
+          var t = parseInt(document.getElementById("smt").value, 10);
+          var e = parseFloat(document.getElementById("eff").value, 10);
+          document.getElementById("cores-out").textContent = String(c);
+          document.getElementById("smt-out").textContent = String(t);
+          document.getElementById("eff-out").textContent = e.toFixed(2);
+          document.getElementById("thr-out").textContent = (c * t * e).toFixed(2);
+        }
+        document.getElementById("cores").addEventListener("input", updThr);
+        document.getElementById("smt").addEventListener("input", updThr);
+        document.getElementById("eff").addEventListener("input", updThr);
+        updThr();
+      })();
+    </script>
+  </body>
+</html>

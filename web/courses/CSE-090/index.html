@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CSE-090 · Interactive web lectures</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700&family=JetBrains+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../../styles/course-lecture.css" />
+    <style>
+      :root {
+        --lecture-accent: #fbbf24;
+      }
+      .index-list {
+        list-style: none;
+        padding: 0;
+        margin: 1.5rem 0 0;
+      }
+      .index-list li {
+        margin-bottom: 0.65rem;
+      }
+      .index-list a {
+        font-weight: 600;
+      }
+      .index-list span {
+        color: var(--color-text-muted);
+        font-size: 0.9rem;
+        margin-left: 0.35rem;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="lecture-header">
+      <div class="lecture-header-inner">
+        <nav class="lecture-breadcrumb" aria-label="Breadcrumb">
+          <a href="../../../curriculum/course-catalog.md">Curriculum</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-090/syllabus.md">CSE-090</a>
+          · Web lectures
+        </nav>
+        <div class="lecture-title-block">
+          <h1>CSE-090 — Interactive lectures</h1>
+          <p class="lecture-meta">
+            Shared styles: <code>web/styles/course-lecture.css</code>
+          </p>
+        </div>
+      </div>
+    </header>
+    <main class="lecture-main">
+      <p style="color: var(--color-text-muted)">
+        Static HTML pages for <strong>Computer Organization &amp; Assembly</strong>. Examples use the
+        <strong>RISC-V</strong> ISA (<code>x</code> registers, <code>lw</code>/<code>sw</code>,
+        <code>jal</code>/<code>jalr</code>, PC-relative branches) unless a slide contrasts another design.
+        Prerequisites: comfort with <strong>introductory C</strong> and digital logic basics from
+        <code>CSE-050</code>. These lectures build the machine model (ISA, assembly, datapath, caches) that
+        <a href="../CSE-320/index.html">CSE-320</a> extends into microarchitecture.
+      </p>
+      <p style="color: var(--color-text-muted); margin-top: 0.75rem">
+        Each lecture page opens with a <strong>Lecture spine</strong> box synced from
+        <code>curriculum/courses/CSE-090/lectures.md</code> (<strong>Builds on</strong> plus ordered
+        <strong>Teachable lines</strong>), then interactive segments below.
+      </p>
+      <p style="color: var(--color-text-muted); margin-top: 0.75rem">
+        Each lecture is broken into <strong>multiple sections</strong> aligned with the syllabus. Expect
+        <strong>SVG figures</strong> (shapes first, labels in <code>diagram-labels</code> on top),
+        several <strong>checkpoint quizzes</strong>, and <strong>sliders/button labs</strong> you can
+        manipulate. Sections end with <strong>misconceptions</strong> and a <strong>recap</strong> where
+        noted.
+      </p>
+      <ul class="index-list">
+        <li><a href="lecture-01.html">Lecture 1</a> <span>— The abstraction stack</span></li>
+        <li><a href="lecture-02.html">Lecture 2</a> <span>— Data representation</span></li>
+        <li><a href="lecture-03.html">Lecture 3</a> <span>— Assembly essentials</span></li>
+        <li><a href="lecture-04.html">Lecture 4</a> <span>— Calling conventions + stack</span></li>
+        <li><a href="lecture-05.html">Lecture 5</a> <span>— Datapath and control</span></li>
+        <li><a href="lecture-06.html">Lecture 6</a> <span>— Pipelining (intro)</span></li>
+        <li><a href="lecture-07.html">Lecture 7</a> <span>— Memory hierarchy</span></li>
+        <li><a href="lecture-08.html">Lecture 8</a> <span>— Virtual memory overview</span></li>
+        <li><a href="lecture-09.html">Lecture 9</a> <span>— I/O and interrupts (preview)</span></li>
+        <li><a href="lecture-10.html">Lecture 10</a> <span>— Performance case studies</span></li>
+      </ul>
+    </main>
+  </body>
+</html>

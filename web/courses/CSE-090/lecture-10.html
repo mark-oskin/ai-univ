@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CSE-090 · Lecture 10 · Performance case studies</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700&family=JetBrains+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../../styles/course-lecture.css" />
+    <style>
+      :root {
+        --lecture-accent: #fbbf24;
+      }
+    </style>
+  </head>
+  <body>
+    <a class="lecture-skip" href="#main">Skip to lesson content</a>
+
+    <header class="lecture-header">
+      <div class="lecture-header-inner">
+        <nav class="lecture-breadcrumb" aria-label="Breadcrumb">
+          <a href="../../../curriculum/course-catalog.md">Curriculum</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-090/syllabus.md">CSE-090</a>
+          · Lecture 10
+        </nav>
+        <div class="lecture-title-block">
+          <h1>Lecture 10 — Performance case studies</h1>
+          <p class="lecture-meta">Computer Organization &amp; Assembly · Online · Interactive</p>
+        </div>
+      </div>
+    </header>
+
+    <main id="main" class="lecture-main">
+      <nav class="lecture-pager" aria-label="Lecture navigation">
+        <a href="lecture-09.html">← Lecture 9</a>
+        <span class="muted">CSE-090 · L10 / 10</span>
+        <span class="muted">End</span>
+      </nav>
+
+                                                                                          <section class="lecture-spine" aria-labelledby="lecture-spine-10">
+        <h2 id="lecture-spine-10">Lecture spine</h2>
+        <p class="lecture-spine-source">
+          Mirrors the expanded outline in
+          <a href="../../../curriculum/courses/CSE-090/lectures.md"><code>CSE-090/lectures.md</code></a>
+          (<strong>Lecture 10</strong> — Performance case studies).
+        </p>
+        <p class="lecture-builds-on">
+          <strong>Builds on:</strong> L1 (CPU time), L7 (AMAT), L6 (CPI stalls), full course vocabulary.
+        </p>
+        <h3 class="teachable-lines-heading">Teachable lines (8)</h3>
+        <ol class="teachable-lines">
+          <li>Argue <strong>profile-first</strong> and distinguish hotspot from noise.</li>
+          <li>List <strong>microbenchmark traps</strong>: warm-up, DCE, turbo, affinity.</li>
+          <li>Combine <strong>IC×CPI×T</strong> with <strong>AMAT</strong> narratives for end-to-end stories.</li>
+          <li>Apply qualitative <strong>Amdahl</strong>: serial fraction caps speedup.</li>
+          <li>Narrate <strong>memory vs frontend vs compute</strong> bounds with evidence, not labels alone.</li>
+          <li>Map continuations to <strong>CSE-070</strong>, <strong>CSE-210</strong>, <strong>CSE-320</strong>.</li>
+          <li>Build one <strong>integrated numeric story</strong>: IC × CPI × T plus memory contribution via AMAT/CPI inflation—not independent anecdotes.</li>
+          <li>Cross-check <strong>profiler hotspots</strong> against <strong><code>objdump</code></strong> RV listings so measured time matches retired instructions.</li>
+        </ol>
+      </section>
+
+      <p class="lead-in">
+        You can now narrate machines using IC×CPI×T, caches via AMAT, translation via TLBs, and I/O paths.
+        This closing lecture focuses on <strong>measurement hygiene</strong>, <strong>microbenchmark
+        traps</strong>, <strong>Amdahl intuition</strong>, and one <strong>integrated numeric story</strong> that ties
+        core time to memory behavior (without double-counting AMAT and CPI). Continuations point to
+        <code>CSE-070</code>, <code>CSE-210</code>, and <a href="../CSE-320/index.html">CSE-320</a>.
+      </p>
+
+      <div class="grounding-box lecture-segment-map">
+        <h3>How this lecture is structured</h3>
+        <p style="margin: 0">
+          Sub-topics first appear in
+          <a href="../../../curriculum/courses/CSE-090/lectures.md"><code>lectures.md</code> → Lecture 10</a>.
+          Segments <strong>A–D</strong>: measurement hygiene → reasoning tools → bottleneck narrative → course continuations;
+          the worked section stitches <strong>IC×CPI×T</strong> with <strong>memory inflation of CPI</strong> and an
+          <strong><code>objdump</code></strong> spot-check against profiler hotspots.
+        </p>
+      </div>
+
+      <div id="c-warmup" class="lecture-warmup">
+        <h2>Start here — measure before optimizing</h2>
+
+        <h3 id="l10-seg-a">Segment A — Measurement hygiene</h3>
+        <h4 class="segment-subhead" id="l10-a1">A1 — Profile before optimizing; hotspot vs noise</h4>
+        <p>
+          Time spent where the profiler says—not where you guess—should drive changes. Sampling noise, short runs, and
+          shared-machine interference can fake hotspots; aggregate multiple runs and sanity-check against instruction mix and
+          hardware counters when possible.
+        </p>
+
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 126" role="img" aria-labelledby="o10-p-title">
+            <title id="o10-p-title">Observe then explain</title>
+            <defs>
+              <marker id="o10mk" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <polygon points="0 0, 8 4, 0 8" fill="var(--lecture-accent)" />
+              </marker>
+            </defs>
+            <rect x="24" y="44" width="112" height="44" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="160" y="44" width="112" height="44" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="296" y="44" width="112" height="44" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="432" y="44" width="112" height="44" rx="8" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <line x1="138" y1="66" x2="156" y2="66" stroke="var(--lecture-accent)" stroke-width="2" marker-end="url(#o10mk)" />
+            <line x1="274" y1="66" x2="292" y2="66" stroke="var(--lecture-accent)" stroke-width="2" marker-end="url(#o10mk)" />
+            <line x1="410" y1="66" x2="428" y2="66" stroke="var(--lecture-accent)" stroke-width="2" marker-end="url(#o10mk)" />
+            <g class="diagram-labels">
+              <text x="80" y="70" text-anchor="middle" fill="var(--color-text)" font-size="11">Sample</text>
+              <text x="216" y="70" text-anchor="middle" fill="var(--color-text)" font-size="11">Hotspot</text>
+              <text x="352" y="70" text-anchor="middle" fill="var(--color-text)" font-size="11">Explain</text>
+              <text x="488" y="70" text-anchor="middle" fill="var(--color-text)" font-size="11">Fix</text>
+              <text x="320" y="28" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">hardware counters tie causes to Lectures 5–9 vocabulary</text>
+              <text x="320" y="112" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">repeat after compiler / input changes</text>
+            </g>
+          </svg>
+          <figcaption>
+            Flow is horizontal with arrows between separate boxes—labels centered inside each box only.
+          </figcaption>
+        </figure>
+
+        <h4 class="segment-subhead" id="l10-a2">A2 — Microbenchmark pitfalls</h4>
+        <p>
+          Warm-up iterations matter for caches and predictors; <strong>dead-code elimination</strong> can erase your timed
+          loop under <code>-O3</code>; turbo/DVFS and core affinity move GHz beneath you. Treat tiny loops as diagnosis tools,
+          not definitive predictions of whole-program behavior.
+        </p>
+
+        <div class="interactive-card" role="region" aria-labelledby="o10-pit-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="o10-pit-title">Microbenchmark pitfalls checklist</h3>
+            <span class="interactive-badge">Toggle quiz</span>
+          </div>
+          <p id="o10-pit-q" style="margin-top: 0"></p>
+          <div class="btn-group">
+            <button type="button" class="btn" data-pit="bad">Harmless</button>
+            <button type="button" class="btn btn-primary" data-pit="good">Skews timing</button>
+          </div>
+          <p class="interactive-hint" id="o10-pit-fb" aria-live="polite"></p>
+          <button type="button" class="btn" id="o10-pit-next">Next pitfall</button>
+        </div>
+
+        <div class="checkpoint" role="region" aria-label="Checkpoint opt">
+          <h3>Checkpoint — dead code</h3>
+          <p>A tight loop reports 0 ns after <code>-O3</code>. First suspicion:</p>
+          <div class="btn-group">
+            <button class="btn btn-primary" type="button" data-check="o10a" data-choice="right">Compiler removed the workload or hoisted it</button>
+            <button class="btn" type="button" data-check="o10a" data-choice="wrong">CPU disabled branch prediction</button>
+            <button class="btn" type="button" data-check="o10a" data-choice="wrong">DRAM doubled in speed</button>
+          </div>
+          <p class="feedback info visible" id="fb-o10a" style="margin-top: 0.75rem"></p>
+        </div>
+      </div>
+
+      <aside class="lecture-outline" aria-labelledby="outline-heading">
+        <h2 id="outline-heading">In this lecture (see <code>lectures.md</code> Lecture 10)</h2>
+        <ol>
+          <li>
+            <a href="#l10-seg-a"><span class="outline-seg">A</span> Measurement hygiene</a>
+            <ul>
+              <li><a href="#l10-a1">A1</a> profiling · <a href="#l10-a2">A2</a> microbenchmark traps</li>
+            </ul>
+          </li>
+          <li>
+            <a href="#l10-seg-b"><span class="outline-seg">B</span> Reasoning tools</a>
+            <ul>
+              <li><a href="#l10-b1">B1</a> IC×CPI×T + AMAT · <a href="#l10-b2">B2</a> Amdahl</li>
+            </ul>
+          </li>
+          <li>
+            <a href="#l10-seg-c"><span class="outline-seg">C</span> Bottleneck narrative</a>
+            <ul>
+              <li><a href="#l10-c1">C1</a> memory vs frontend vs compute</li>
+            </ul>
+          </li>
+          <li>
+            <a href="#l10-seg-d"><span class="outline-seg">D</span> Continuations</a>
+            <ul>
+              <li><a href="#l10-d1">D1</a> next courses</li>
+            </ul>
+          </li>
+          <li>
+            <a href="#l10-worked">Worked example</a>:
+            <a href="#l10-integrated-story">IC×CPI×T + CPI vs AMAT</a> ·
+            <a href="#l10-objdump-crosscheck">objdump cross-check</a>
+          </li>
+          <li><a href="#c-recap">Recap</a></li>
+        </ol>
+      </aside>
+
+      <section id="c-amd" class="concept-section">
+        <h2 id="l10-seg-b">2. Segment B — Reasoning tools</h2>
+
+        <h4 class="segment-subhead" id="l10-b1">B1 — IC×CPI×T and AMAT together</h4>
+        <p>
+          CPU time splits into instruction count, cycles per instruction, and clock period; memory stalls inflate CPI while
+          <strong>AMAT</strong> explains how cache and translation behavior charges those cycles. Narrate changes by naming
+          which factor moved—GHz alone rarely tells the whole story once you leave the ALU-bound kernel.
+        </p>
+
+        <h4 class="segment-subhead" id="l10-b2">B2 — Amdahl’s law (qualitative)</h4>
+        <p>
+          Speedup from optimizing a portion is limited by the serial fraction. Parallel courses derive the formula; here
+          remember the <strong>dominant term</strong> story—accelerate the largest slice of time first.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 104" role="img" aria-labelledby="o10-am-title">
+            <title id="o10-am-title">serial vs parallel fraction</title>
+            <rect x="60" y="36" width="160" height="40" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="300" y="36" width="160" height="40" rx="8" fill="var(--color-border)" stroke="var(--color-border)" stroke-width="1.5" opacity="0.75" />
+            <g class="diagram-labels">
+              <text x="140" y="60" text-anchor="middle" fill="var(--color-text)" font-size="12">Parallel headroom</text>
+              <text x="380" y="60" text-anchor="middle" fill="var(--color-text-muted)" font-size="12">Serial / sync</text>
+              <text x="260" y="92" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">shrinking light region eventually stops helping wall time</text>
+            </g>
+          </svg>
+          <figcaption>
+            Bars separated horizontally—no overlapping captions.
+          </figcaption>
+        </figure>
+        <div class="interactive-card" role="region" aria-labelledby="o10-amd-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="o10-amd-title">Amdahl toy</h3>
+            <span class="interactive-badge">Sliders</span>
+          </div>
+          <div class="slider-row">
+            <label for="o10-ser">Serial fraction (%) <span class="value-pill" id="o10-ser-out">20</span></label>
+            <input type="range" id="o10-ser" min="1" max="90" step="1" value="20" />
+          </div>
+          <div class="slider-row">
+            <label for="o10-sp">Parallel part speedup factor <span class="value-pill" id="o10-sp-out">4</span></label>
+            <input type="range" id="o10-sp" min="2" max="32" step="1" value="4" />
+          </div>
+          <p class="formula-live" id="o10-amd-out" aria-live="polite"></p>
+        </div>
+      </section>
+
+      <section id="c-mix" class="concept-section">
+        <h2 id="l10-seg-c">3. Segment C — Bottleneck narrative</h2>
+
+        <h4 class="segment-subhead" id="l10-c1">C1 — Memory vs frontend vs compute bound (use evidence)</h4>
+        <p>
+          Narrate where time goes—memory stalls, frontend/branch costs, or pure compute—using counters and profiles, not
+          slogans. The sliders below are a storytelling aid; real claims need measurements tied to Lectures 5–9 vocabulary.
+        </p>
+        <div class="interactive-card" role="region" aria-labelledby="o10-mix-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="o10-mix-title">Spend fractions (model)</h3>
+            <span class="interactive-badge">Sliders</span>
+          </div>
+          <div class="slider-row">
+            <label for="o10-mem">Memory stalls % <span class="value-pill" id="o10-mem-out">25</span></label>
+            <input type="range" id="o10-mem" min="0" max="80" step="5" value="25" />
+          </div>
+          <div class="slider-row">
+            <label for="o10-fe">Front-end / branch % <span class="value-pill" id="o10-fe-out">15</span></label>
+            <input type="range" id="o10-fe" min="0" max="60" step="5" value="15" />
+          </div>
+          <div class="slider-row">
+            <label for="o10-alu">Pure compute % <span class="value-pill" id="o10-alu-out">60</span></label>
+            <input type="range" id="o10-alu" min="5" max="95" step="5" value="60" />
+          </div>
+          <p class="interactive-hint" id="o10-mix-hint" aria-live="polite"></p>
+        </div>
+        <div class="checkpoint" role="region" aria-label="Checkpoint wall">
+          <h3>Checkpoint — wall vs CPU time</h3>
+          <p>Waiting on disk I/O during a large read mostly affects:</p>
+          <div class="btn-group">
+            <button class="btn" type="button" data-check="o10b" data-choice="wrong">CPU time only</button>
+            <button class="btn btn-primary" type="button" data-check="o10b" data-choice="right">Wall time and perceived latency</button>
+            <button class="btn" type="button" data-check="o10b" data-choice="wrong">Instruction count in the binary</button>
+          </div>
+          <p class="feedback info visible" id="fb-o10b" style="margin-top: 0.75rem"></p>
+        </div>
+      </section>
+
+      <section id="c-next" class="concept-section">
+        <h2 id="l10-seg-d">4. Segment D — Continuations</h2>
+
+        <h4 class="segment-subhead" id="l10-d1">D1 — Map to CSE-070, CSE-210, CSE-320</h4>
+        <ul>
+          <li><strong>CSE-070</strong> — tooling, profiling discipline, realistic measurement labs.</li>
+          <li><strong>CSE-210</strong> — OS paths for faults, scheduling, drivers.</li>
+          <li><strong>CSE-320</strong> — deeper μarch (OoO, coherence, security).</li>
+        </ul>
+      </section>
+
+      <section id="l10-worked" class="concept-section" aria-labelledby="l10-worked-h">
+        <h2 id="l10-worked-h">5. Worked example — IC×CPI×T in numbers + reading your RV disassembly</h2>
+
+        <h3 id="l10-integrated-story">Integrated story — same CPI already absorbs AMAT-style stalls</h3>
+        <p>
+          Performance stories connect to the <strong>dynamic</strong> stream. Suppose a region retires
+          <strong>IC = 10⁹</strong> instructions, the core runs at <strong>2.0 GHz</strong> (<strong>T = 0.5 ns</strong>),
+          and you measure <strong>CPI<sub>eff</sub> = 1.5</strong> after caches have warmed—then core CPU time is:
+        </p>
+        <table class="exec-trace">
+          <thead>
+            <tr>
+              <th scope="col">Term</th>
+              <th scope="col">Value / formula</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>IC</td>
+              <td>10⁹ instructions retired (not static file size)</td>
+            </tr>
+            <tr>
+              <td>CPU time (core)</td>
+              <td><strong>IC × CPI<sub>eff</sub> × T</strong> ≈ 10⁹ × 1.5 × 0.5 ns ≈ <strong>0.75 s</strong></td>
+            </tr>
+          </tbody>
+        </table>
+        <p>
+          Where did CPI<sub>eff</sub> come from? Lecture 7’s <strong>AMAT</strong> explains average cycles per miss per
+          hierarchy level; Lecture 6 explains bubbles from hazards. Those mechanisms <strong>inflate CPI</strong>—they do
+          not get multiplied again after you already plugged measured CPI into IC×CPI×T. A credible narrative sounds like:
+          “Loads are one-third of the mix; higher AMAT from larger working sets lifts CPI<sub>eff</sub> from ~1.1 to ~1.5,”
+          tying profiler hot loops back to misses—not “multiply IC×CPI×T <em>and then</em> tack on AMAT.”
+        </p>
+
+        <h3 id="l10-objdump-crosscheck">Cross-check hotspots with <code>objdump</code></h3>
+        <p>
+          Sampling profilers attribute time to symbols or PCs; <strong><code>objdump -d</code></strong> shows whether that
+          time matches heavy <code>ld</code>/<code>lw</code>, unpredictable branches, or unexpected calls. Match address to
+          listing line—then Lecture 5–9 vocabulary names the mechanism (memory vs frontend vs syscall traps).
+        </p>
+        <pre class="asm-listing"><span class="cmt"># Typical toolchain — triple names vary</span>
+riscv64-linux-gnu-objdump -d ./a.out | less</pre>
+        <p style="font-size: 0.9rem; color: var(--color-text-muted)">
+          Combine disassembly with retire counters (loads retired vs LLC misses), wall-clock timers, and stable affinity /
+          frequency—avoid optimizing the wrong loop after <code>-O3</code> or profile noise (Segment&nbsp;A).
+        </p>
+      </section>
+
+      <section id="c-recap" class="lecture-recap">
+        <h2>6. Course recap</h2>
+        <ul>
+          <li>Separate ISA / μarch / OS stories when reasoning about behavior.</li>
+          <li>Use IC×CPI×T, AMAT, translation, and I/O models together—not one knob.</li>
+          <li>Validate microbenchmarks with disassembly + stable environments.</li>
+          <li>Amdahl: optimize the dominant fraction first.</li>
+        </ul>
+        <p style="margin: 1rem 0 0; font-size: 0.9rem; color: var(--color-text-muted)">
+          Index: <a href="index.html">all CSE-090 web lectures</a>.
+        </p>
+      </section>
+
+      <nav class="lecture-pager" aria-label="Lecture navigation bottom">
+        <a href="lecture-09.html">← Lecture 9</a>
+        <span class="muted">Lecture 10</span>
+      </nav>
+
+      <footer class="lecture-footer">
+        <p>
+          <a href="../../../curriculum/courses/CSE-090/syllabus.md">CSE-090 syllabus</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-090/lectures.md">topics</a>
+          ·
+          <a href="index.html">All web lectures</a>
+        </p>
+      </footer>
+    </main>
+
+    <script>
+      (function () {
+        function wireCheckpoint(id, ok, bad) {
+          var fb = document.getElementById("fb-" + id);
+          if (!fb) return;
+          document.querySelectorAll('[data-check="' + id + '"]').forEach(function (b) {
+            b.addEventListener("click", function () {
+              var good = b.getAttribute("data-choice") === "right";
+              fb.className = "feedback " + (good ? "success" : "info") + " visible";
+              fb.textContent = good ? ok : bad;
+            });
+          });
+        }
+        wireCheckpoint(
+          "o10a",
+          "Correct — inspect asm, use barriers/volatile carefully, prevent DCE tricks.",
+          "Optimization can delete empty timed regions."
+        );
+        wireCheckpoint(
+          "o10b",
+          "Yes — blocking I/O dominates wall clock even if CPU idle.",
+          "CPU-time counters may stay low during I/O wait."
+        );
+
+        var pits = [
+          {
+            q: "Forgot warm-up iterations before timing.",
+            good: "Cold caches + predictor state skew early iterations.",
+            bad: "Warm-up matters for caches and branch tables."
+          },
+          {
+            q: "Tiny loop fits entirely in rename registers—unrealistic for whole program.",
+            good: "Microbenchmark may not exercise memory hierarchy.",
+            bad: "Tiny loops can misrepresent memory behavior."
+          },
+          {
+            q: "TurboBoost varies clock during sample.",
+            good: "Frequency scaling changes GHz mid-run.",
+            bad: "DVFS/turbo perturbs ns/iteration readings."
+          }
+        ];
+        var pi = 0;
+        var pq = document.getElementById("o10-pit-q");
+        var pf = document.getElementById("o10-pit-fb");
+        function showPit() {
+          pq.textContent = pits[pi].q;
+          pf.textContent = "";
+        }
+        document.querySelectorAll("[data-pit]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var cur = pits[pi];
+            if (btn.getAttribute("data-pit") === "good") {
+              pf.style.color = "var(--color-success)";
+              pf.textContent = cur.good;
+            } else {
+              pf.style.color = "var(--color-warning)";
+              pf.textContent = cur.bad;
+            }
+          });
+        });
+        document.getElementById("o10-pit-next").addEventListener("click", function () {
+          pi = (pi + 1) % pits.length;
+          showPit();
+        });
+        showPit();
+
+        var serEl = document.getElementById("o10-ser");
+        var spEl = document.getElementById("o10-sp");
+        function updAmd() {
+          var s = parseFloat(serEl.value) / 100;
+          var sp = parseFloat(spEl.value);
+          document.getElementById("o10-ser-out").textContent = serEl.value;
+          document.getElementById("o10-sp-out").textContent = String(sp);
+          var speedup = 1 / (s + (1 - s) / sp);
+          document.getElementById("o10-amd-out").textContent =
+            "Qualitative speedup ≈ 1 / (s + (1−s)/S) ≈ " + speedup.toFixed(2) + "× when parallel part speeds by " + sp + "×.";
+        }
+        ["input", "change"].forEach(function (ev) {
+          serEl.addEventListener(ev, updAmd);
+          spEl.addEventListener(ev, updAmd);
+        });
+        updAmd();
+
+        var mEl = document.getElementById("o10-mem");
+        var fEl = document.getElementById("o10-fe");
+        var aEl = document.getElementById("o10-alu");
+        function updMix() {
+          var m = parseFloat(mEl.value);
+          var f = parseFloat(fEl.value);
+          var a = parseFloat(aEl.value);
+          document.getElementById("o10-mem-out").textContent = m + "%";
+          document.getElementById("o10-fe-out").textContent = f + "%";
+          document.getElementById("o10-alu-out").textContent = a + "%";
+          var sum = m + f + a;
+          var tail = Math.abs(sum - 100) <= 2 ? "" : " (sums to " + sum + "% — adjust for a coherent story)";
+          document.getElementById("o10-mix-hint").textContent =
+            "Target narrative: ~" + m + "% memory-bound, ~" + f + "% frontend/branch, ~" + a + "% compute." + tail;
+        }
+        ["input", "change"].forEach(function (ev) {
+          mEl.addEventListener(ev, updMix);
+          fEl.addEventListener(ev, updMix);
+          aEl.addEventListener(ev, updMix);
+        });
+        updMix();
+      })();
+    </script>
+  </body>
+</html>

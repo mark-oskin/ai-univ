@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CSE-320 · Lecture 10 · Co-design case studies</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../../styles/course-lecture.css" />
+    <style>
+      :root {
+        --lecture-accent: #f472b6;
+      }
+    </style>
+  </head>
+  <body>
+    <a class="lecture-skip" href="#main">Skip to lesson content</a>
+    <header class="lecture-header">
+      <div class="lecture-header-inner">
+        <nav class="lecture-breadcrumb" aria-label="Breadcrumb">
+          <a href="../../../curriculum/course-catalog.md">Curriculum</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-320/syllabus.md">CSE-320</a>
+          · Lecture 10
+        </nav>
+        <div class="lecture-title-block">
+          <h1>Lecture 10 — Co-design case studies</h1>
+          <p class="lecture-meta">Computer Architecture · Online · Interactive</p>
+        </div>
+      </div>
+    </header>
+
+    <main id="main" class="lecture-main">
+      <nav class="lecture-pager" aria-label="Lecture navigation">
+        <a href="lecture-09.html">← Lecture 9</a>
+        <span class="muted">CSE-320 · L10 / 10</span>
+        <span class="muted">End of course</span>
+      </nav>
+
+                        <section class="lecture-spine" aria-labelledby="lecture-spine-10">
+        <h2 id="lecture-spine-10">Lecture spine</h2>
+        <p class="lecture-spine-source">
+          Mirrors the expanded outline in
+          <a href="../../../curriculum/courses/CSE-320/lectures.md"><code>CSE-320/lectures.md</code></a>
+          (<strong>Lecture 10</strong> — Co-design case studies).
+        </p>
+        <p class="lecture-builds-on">
+          <strong>Builds on:</strong> full course themes; <code>CSE-255</code>/<code>CSE-210</code> interfaces.
+        </p>
+        <h3 class="teachable-lines-heading">Teachable lines (8)</h3>
+        <ol class="teachable-lines">
+          <li>Present <strong>compiler/architecture</strong> synergy: vector ISAs need intrinsics/scheduling (<code>CSE-255</code>).</li>
+          <li>Case: <strong>branch + layout + predictor</strong> interplay—end-to-end story (<code>L3</code>).</li>
+          <li>Case: <strong>cache blocking</strong> in linear algebra—software shaping hardware strengths (<code>CSE-110</code>).</li>
+          <li>OS/architecture: <strong>page faults</strong>, <strong>TLB pressure</strong>, <strong>scheduling quanta</strong> interact (<code>CSE-210</code>).</li>
+          <li>Discuss <strong>heterogeneous systems</strong>: CPU+GPU—memory coherence headaches named (<code>CSE-090</code>).</li>
+          <li>Ethics: <strong>benchmark wars</strong> drive harmful complexity—professional skepticism (<code>CSE-260</code>).</li>
+          <li>Summarize <strong>measurement methodology</strong> lessons—evidence-based claims discipline (<code>CSE-090</code>).</li>
+          <li>Close: architecture literacy makes you <strong>better systems programmer</strong>—continuous learning pointer (<code>CSE-230</code>).</li>
+        </ol>
+      </section>
+
+      <p class="lead-in">
+        By now you’ve seen three “owners” of performance: the <strong>compiler</strong> (what
+        instructions get emitted), the <strong>OS</strong> (where memory lives, when threads run, how
+        syscalls work), and the <strong>microarchitecture</strong> (how fast those instructions
+        execute). This closing lecture separates those roles before sliders and quizzes—so answers feel
+        motivated, not arbitrary.
+      </p>
+      <p class="lead-in" style="margin-top: -0.5rem">
+        We still assume only <strong>introductory C</strong>: you have compiled programs with
+        <code>gcc</code>-class tools and maybe noticed different <code>-O</code> flags changing speed.
+        We do <strong>not</strong> assume you have shipped kernel code or RTL—only that you can reason
+        about “who decides this policy?” when a program runs slowly.
+      </p>
+      <p class="lead-in" style="margin-top: -0.5rem">
+        Pause before each slider: predict whether the bottleneck moves toward compiler codegen, OS events,
+        or execution throughput—then drag and reconcile. Ownership practice beats memorizing lecture
+        headings.
+      </p>
+
+      <div id="c-warmup" class="lecture-warmup">
+        <h2>Start here — who controls what?</h2>
+        <div class="grounding-box">
+          <h3>How to use this lecture</h3>
+          <p style="margin: 0">
+            When performance is bad, beginners often guess randomly (“buy faster RAM?”). The checklist
+            here asks: is the bottleneck instruction selection (compiler), scheduling/faults (OS), or
+            execution throughput (μarch)? Real jobs touch all three—this framework tells you where to
+            read documentation first.
+          </p>
+        </div>
+        <h3>Compiler</h3>
+        <p>
+          Turns source code into machine instructions and layout (registers vs spills, loop unrolling,
+          vectorization attempts). It changes <strong>instruction count</strong> and often memory
+          access patterns—without changing the ISA itself.
+        </p>
+        <h3>Operating system</h3>
+        <p>
+          Maps virtual addresses to physical pages, schedules threads on cores, handles interrupts and
+          device I/O. OS events (page faults, TLB misses, syscalls) add huge occasional costs to CPI.
+        </p>
+        <h3>Microarchitecture</h3>
+        <p>
+          Executes whatever instructions arrive—pipelines, caches, predictors determine CPI and power.
+          It cannot “fix” a bad instruction stream for free.
+        </p>
+        <div class="slow-path">
+          <h4>Debugging story arc</h4>
+          <p>
+            Start from symptoms (slow region in a profiler), map to observables (instructions retired vs
+            cache misses vs syscall time), then assign primary owner: rewrite hot loop (compiler/source),
+            shrink faults or batch I/O (OS/runtime), or accept μarch ceilings and change algorithm
+            complexity.
+          </p>
+        </div>
+        <div class="glossary" aria-label="Lecture 10 glossary">
+          <h3>Mini-glossary</h3>
+          <dl>
+            <dt>Co-design</dt>
+            <dd>Joint choices across software, OS, and hardware—no single layer owns “performance.”</dd>
+            <dt>Primary owner (for debugging)</dt>
+            <dd>Where you look <em>first</em> for a fix; other layers may still matter secondarily.</dd>
+            <dt>ABI / syscall interface</dt>
+            <dd>Boundary between user code and kernel—OS policy shapes cost of crossings.</dd>
+            <dt>Microarchitectural ceiling</dt>
+            <dd>Issue width, ports, predictors cap what even perfect code can achieve on a given core.</dd>
+          </dl>
+        </div>
+        <div class="checkpoint" role="region" aria-label="Checkpoint: compiler">
+          <h3>Checkpoint — compiler layer</h3>
+          <p>
+            Which problem is <strong>most plausibly owned first</strong> by the compiler (not the OS scheduling policy)?
+          </p>
+          <div class="btn-group">
+            <button class="btn" type="button" data-check="l10a" data-choice="wrong">Thread not scheduled on any core (ready queue bug)</button>
+            <button class="btn btn-primary" type="button" data-check="l10a" data-choice="right">Hot loop compiled with unnecessary spills and poor register allocation</button>
+            <button class="btn" type="button" data-check="l10a" data-choice="wrong">TLB thrashes because page table is not resident</button>
+          </div>
+          <p class="feedback info visible" id="fb-l10a" style="margin-top: 0.75rem">Choose an option.</p>
+        </div>
+        <div class="checkpoint" role="region" aria-label="Checkpoint: OS">
+          <h3>Checkpoint — OS layer</h3>
+          <p>
+            A workload pays huge CPI for <strong>page faults</strong> when its working set exceeds RAM. The
+            <strong>first</strong> place to look for the “why is it faulting?” story is usually:
+          </p>
+          <div class="btn-group">
+            <button class="btn" type="button" data-check="l10b" data-choice="wrong">Branch predictor table size</button>
+            <button class="btn btn-primary" type="button" data-check="l10b" data-choice="right">Memory management / OS policy and program footprint (not more μop ports)</button>
+            <button class="btn" type="button" data-check="l10b" data-choice="wrong">SIMD lane count only</button>
+          </div>
+          <p class="feedback info visible" id="fb-l10b" style="margin-top: 0.75rem">Choose an option.</p>
+        </div>
+      </div>
+
+      <aside class="lecture-outline" aria-labelledby="outline-heading">
+        <h2 id="outline-heading">In this lecture</h2>
+        <ol>
+          <li><a href="#c-warmup">Start here — layers, checkpoints</a></li>
+          <li><a href="#c-compiler">Compiler ↔ architecture</a></li>
+          <li><a href="#c-os">OS ↔ architecture</a></li>
+          <li><a href="#c-match">Match the lever to the layer</a></li>
+          <li><a href="#w320-l10">Worked triage loop</a></li>
+          <li><a href="#c-myths">Common misconceptions</a></li>
+          <li><a href="#c-recap">Recap</a></li>
+        </ol>
+      </aside>
+
+      <section id="c-compiler" class="concept-section">
+        <h2>2. Compiler / architecture interactions</h2>
+        <p>
+          Optimization levels change IR schedules, vectorization opportunities, and register
+          pressure—altering pressure on rename resources, ROB, and memory ports.
+        </p>
+        <p>
+          In C terms: at <code>-O0</code> you might get one machine instruction per semicolon-like
+          step—easy to debug, slower. At higher <code>-O</code> levels the compiler may inline
+          functions, unroll loops, or keep values in registers longer—fewer instructions, more pressure
+          on chip resources. You still do not need to read the emitted assembly for this course; just
+          know the compiler decides <em>which</em> ISA instructions exist in your binary.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 124" role="img" aria-labelledby="l10-cc-title">
+            <title id="l10-cc-title">Compiler lowers source code into ISA instructions targeting the CPU</title>
+            <desc>Flow from C source through compiler to binary instructions consumed by microarchitecture.</desc>
+            <rect x="36" y="52" width="96" height="44" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <line x1="136" y1="74" x2="168" y2="74" stroke="var(--lecture-accent)" stroke-width="2" />
+            <polygon points="168,74 158,69 158,79" fill="var(--lecture-accent)" />
+            <rect x="174" y="46" width="116" height="56" rx="8" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <line x1="294" y1="74" x2="324" y2="74" stroke="var(--lecture-accent)" stroke-width="2" />
+            <polygon points="324,74 314,69 314,79" fill="var(--lecture-accent)" />
+            <rect x="332" y="52" width="152" height="44" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <g class="diagram-labels">
+              <text x="84" y="78" text-anchor="middle" fill="var(--color-text)" font-size="13">C source</text>
+              <text x="232" y="72" text-anchor="middle" fill="var(--color-text)" font-size="13">Compiler</text>
+              <text x="232" y="88" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">sched · regalloc · SIMD</text>
+              <text x="408" y="72" text-anchor="middle" fill="var(--color-text)" font-size="12">Machine code</text>
+              <text x="408" y="86" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">→ μarch executes</text>
+            </g>
+          </svg>
+          <figcaption>
+            The compiler chooses instruction mix and layout; the core executes whatever instructions arrive.
+          </figcaption>
+        </figure>
+        <div class="slow-path">
+          <h4>How to read the optimization slider</h4>
+          <p>
+            Slide from “-O0 spirit” toward “-O3 spirit”: instruction count drops, but register pressure may
+            rise—watch for spilling if the live set explodes. More ILP-friendly code can still miss caches
+            if layouts stay random; compiler cannot guess data you never described.
+          </p>
+        </div>
+        <div class="interactive-card" role="region" aria-labelledby="opt-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="opt-title">Optimization level vs pressure (toy)</h3>
+            <span class="interactive-badge">Slider</span>
+          </div>
+          <div class="slider-row">
+            <label for="opt-level">
+              Compiler aggressiveness (0 = -O0 style, 1 = -O3 style)
+              <span class="value-pill" id="opt-out">0.65</span>
+            </label>
+            <input type="range" id="opt-level" min="0" max="1" step="0.05" value="0.65" />
+          </div>
+          <p class="interactive-hint" id="opt-hint" aria-live="polite"></p>
+        </div>
+      </section>
+
+      <section id="c-os" class="concept-section">
+        <h2>3. OS / architecture interactions</h2>
+        <p>
+          Page faults, TLB misses, context switches, and NIC interrupts change effective CPI—the OS
+          decides how often expensive transitions occur (`CSE-210` bridge).
+        </p>
+        <p>
+          Story in plain C: when your working set fits in RAM, your loops behave one way; when the OS
+          must page data in from disk, you pay enormous latency compared with arithmetic. Syscalls such
+          as <code>read</code>/<code>write</code> intentionally cross into kernel code—the OS validates
+          requests and copies data. Frequent crossings hurt even if your user-mode math is perfect.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 130" role="img" aria-labelledby="l10-os-title">
+            <title id="l10-os-title">User mode versus kernel and hardware mapping</title>
+            <desc>Diagram shows user code ring syscalls to kernel and virtual to physical address translation.</desc>
+            <defs>
+              <marker id="l10-os-ar" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <polygon points="0 0, 8 4, 0 8" fill="var(--lecture-accent)" />
+              </marker>
+            </defs>
+            <rect x="48" y="44" width="140" height="56" rx="10" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.8" />
+            <path d="M 118 100 L 118 118 L 260 118 L 260 102" fill="none" stroke="var(--lecture-accent)" stroke-width="1.8" marker-end="url(#l10-os-ar)" />
+            <rect x="224" y="44" width="248" height="56" rx="10" fill="var(--color-bg)" stroke="var(--color-border)" stroke-width="1.8" />
+            <g class="diagram-labels">
+              <text x="118" y="68" text-anchor="middle" fill="var(--color-text)" font-size="13">User program</text>
+              <text x="118" y="88" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">your C code</text>
+              <text x="348" y="72" text-anchor="middle" fill="var(--color-text)" font-size="13">OS kernel</text>
+              <text x="348" y="90" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">VM · scheduling · faults · syscall path</text>
+            </g>
+          </svg>
+          <figcaption>
+            OS policies decide how often you pay page faults, traps, and syscall crossings—independent of GHz.
+          </figcaption>
+        </figure>
+        <div class="slow-path">
+          <h4>Interpreting fault/syscall pressure</h4>
+          <p>
+            Raise event rate—CPI climbs from rare interruptions. Raise per-event cost—same. If both sliders
+            feel plausible for your workload, OS-level fixes (smaller footprint, huge pages policy, fewer
+            syscalls) dominate before tweaking core width.
+          </p>
+        </div>
+        <div class="interactive-card" role="region" aria-labelledby="os-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="os-title">Fault / syscall pressure</h3>
+            <span class="interactive-badge">Slider</span>
+          </div>
+          <div class="slider-row">
+            <label for="fault-rate">
+              Rare events per million instructions (TLB miss/fault-ish)
+              <span class="value-pill" id="fr-out">35</span>
+            </label>
+            <input type="range" id="fault-rate" min="0" max="200" step="5" value="35" />
+          </div>
+          <div class="slider-row">
+            <label for="fault-cost">
+              Average cost per event (cycles)
+              <span class="value-pill" id="fc-out">400</span>
+            </label>
+            <input type="range" id="fault-cost" min="50" max="2000" step="50" value="400" />
+          </div>
+          <div class="formula-live" id="os-formula" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <section id="c-match" class="concept-section">
+        <h2>4. Match each lever to the best primary layer</h2>
+        <p>
+          Click the layer that should own the fix <em>first</em> (others may still help).
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 132" role="img" aria-labelledby="l10-match-title">
+            <title id="l10-match-title">Three ownership buckets for performance triage</title>
+            <desc>Three columns labeled compiler OS and microarchitecture with short hints.</desc>
+            <rect x="24" y="36" width="142" height="76" rx="10" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="189" y="36" width="142" height="76" rx="10" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="354" y="36" width="142" height="76" rx="10" fill="var(--color-bg)" stroke="var(--color-border)" stroke-width="1.5" />
+            <g class="diagram-labels">
+              <text x="95" y="62" text-anchor="middle" fill="var(--color-text)" font-size="13">Compiler</text>
+              <text x="95" y="82" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">instructions emitted</text>
+              <text x="95" y="98" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">layout · spills</text>
+              <text x="260" y="62" text-anchor="middle" fill="var(--color-text)" font-size="13">OS / runtime</text>
+              <text x="260" y="82" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">VM · I/O · threads</text>
+              <text x="425" y="62" text-anchor="middle" fill="var(--color-text)" font-size="13">μarchitecture</text>
+              <text x="425" y="82" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">CPI · caches · ports</text>
+            </g>
+          </svg>
+          <figcaption>
+            Start your investigation in the bucket that can actually change the dominant cost for that symptom.
+          </figcaption>
+        </figure>
+        <div class="slow-path">
+          <h4>Quiz discipline</h4>
+          <p>
+            Answer quickly, then articulate <em>why second-order fixes might differ</em>—e.g., compiler
+            inlining increases I-cache pressure (μarch symptom) even though codegen started the change.
+          </p>
+        </div>
+        <div class="interactive-card" role="region">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title">Ownership quiz</h3>
+            <span class="interactive-badge">Self-check</span>
+          </div>
+          <div id="quiz-host"></div>
+          <p class="interactive-hint" id="quiz-score" aria-live="polite"></p>
+        </div>
+      </section>
+
+      <section id="w320-l10" class="concept-section" aria-labelledby="w320-l10-h">
+        <h2 id="w320-l10-h">5. Worked example — triage end-to-end with RV disassembly + syscall awareness</h2>
+        <p>
+          Co-design debugging combines evidence from each bucket in the figure above. Two artifacts students should keep in
+          muscle memory: the <strong>dynamic instruction stream</strong> (assembly listing) and <strong>where time stops</strong>
+          (profiler / counters).
+        </p>
+        <ol style="line-height: 1.55">
+          <li>
+            <strong>Compiler layer:</strong> inspect whether hot loops still carry needless spills or calls —
+            <code>riscv64-linux-gnu-objdump -d</code> on the hot function.
+          </li>
+          <li>
+            <strong>OS / runtime:</strong> if samples sit in <code>read</code>/<code>write</code>/<code>mmap</code>, arguing about
+            ALU scheduling misses the dominant syscall/I-O story (Linux ABI matches your `ecall` path).
+          </li>
+          <li>
+            <strong>μarchitecture:</strong> if asm looks tight but CPI is high, hunt stalls—branch MPKI, LLC MPKI, frontend
+            bubbles—ties Lectures 2–7 vocabulary together.
+          </li>
+        </ol>
+        <pre class="asm-listing"><span class="cmt"># Skeleton hot loop — yours will differ; compare against profiler addresses</span>
+hot:
+    lw   t0, 0(a0)
+    addi t0, t0, 1
+    sw   t0, 0(a0)
+    addi a0, a0, 4
+    blt  a0, a1, hot</pre>
+        <p style="font-size: 0.9rem; color: var(--color-text-muted)">
+          Ship fixes only after you know which layer owns the dominant fraction—otherwise you optimize noise.
+        </p>
+      </section>
+
+      <section id="c-myths" class="concept-section" aria-labelledby="h-m10">
+        <h2 id="h-m10">6. Common misconceptions</h2>
+        <p style="color: var(--color-text-muted); margin-bottom: 1rem">
+          Layer confusion causes thrashing fixes—measure before swapping compiler flags <em>and</em> kernel
+          tunables randomly.
+        </p>
+        <div class="misconception-box" style="margin-top: 0">
+          <h3>“The hardware team can always save a bad algorithm.”</h3>
+          <p>
+            μarch raises ceilings, but asymptotic work and memory traffic often come from the
+            algorithm and data structures you choose.
+          </p>
+          <p>
+            O(n²) hidden inside hot loops defeats wider SIMD unless you redesign the math—hardware widens
+            lanes, not problem complexity classes.
+          </p>
+        </div>
+        <div class="misconception-box">
+          <h3>“One profiling flamegraph tells you the one true owner.”</h3>
+          <p>
+            Symptoms can show up in one layer while the <em>fix</em> lives elsewhere—use ownership as a
+            hypothesis, not dogma.
+          </p>
+          <p>
+            Cache miss stacks may implicate data layout (source) while the profile highlights a memcpy
+            (μarch)—trace back to allocator behavior (runtime) before cementing blame.
+          </p>
+        </div>
+        <div class="misconception-box">
+          <h3>“Compiler -O3 fixes every OS problem.”</h3>
+          <p>
+            Optimization changes code; it does not substitute for paging policy, scheduling, or I/O path
+            design.
+          </p>
+          <p>
+            If the process is blocked in <code>read</code>, faster arithmetic in user code merely spins
+            until the kernel returns bytes—attack I/O batching first.
+          </p>
+        </div>
+      </section>
+
+      <section id="c-recap" class="lecture-recap" aria-labelledby="h-r10">
+        <h2 id="h-r10">7. Recap — end of CSE-320 web sequence</h2>
+        <p style="margin: 0 0 0.75rem; font-size: 0.95rem; color: var(--color-text-muted)">
+          Portfolio prompt: pick a slow program you wrote, classify the top bottleneck layer, propose one
+          change per layer—even if only one is worth shipping.
+        </p>
+        <ul>
+          <li>How to separate <strong>compiler</strong>, <strong>OS / runtime</strong>, and <strong>μarch</strong> responsibilities when triaging performance.</li>
+          <li>That <strong>co-design</strong> means iterating across layers—no single slider “wins” forever.</li>
+          <li>How synthetic sliders approximate rare OS events alongside compiler aggressiveness trade-offs.</li>
+          <li>Why second-order symptoms (cache pressure after inlining) still demand cross-layer reasoning.</li>
+        </ul>
+        <p style="margin: 1rem 0 0; font-size: 0.9rem; color: var(--color-text-muted)">
+          Course loop: <a href="lecture-01.html">Lecture 1</a> (ISA vs μarch) ·
+          <a href="index.html">All web lectures</a>
+        </p>
+      </section>
+
+      <nav class="lecture-pager" aria-label="Lecture navigation bottom">
+        <a href="lecture-09.html">← Lecture 9</a>
+        <span class="muted">Lecture 10</span>
+        <a href="lecture-01.html">Back to L1 →</a>
+      </nav>
+
+      <footer class="lecture-footer">
+        <p>
+          <a href="../../../curriculum/courses/CSE-320/syllabus.md">Syllabus</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-320/lectures.md">Topic list</a>
+        </p>
+      </footer>
+    </main>
+
+    <script>
+      (function () {
+        function wireCheckpoint(id, correctText, wrongText) {
+          var fb = document.getElementById("fb-" + id);
+          if (!fb) return;
+          document.querySelectorAll('[data-check="' + id + '"]').forEach(function (b) {
+            b.addEventListener("click", function () {
+              var ok = b.getAttribute("data-choice") === "right";
+              fb.className = "feedback " + (ok ? "success" : "info") + " visible";
+              fb.textContent = ok ? correctText : wrongText;
+            });
+          });
+        }
+        wireCheckpoint(
+          "l10a",
+          "Right: register pressure / spill code is a classic compiler codegen problem (though data layout can still matter).",
+          "Not quite: scheduling and paging are usually OS concerns first."
+        );
+        wireCheckpoint(
+          "l10b",
+          "Right: major faulting is tied to footprint vs available memory and OS behavior—μarch does not “page in” your dataset by itself.",
+          "Not quite: think working set vs installed memory and OS paging first."
+        );
+
+        document.getElementById("opt-level").addEventListener("input", function () {
+          var v = parseFloat(document.getElementById("opt-level").value, 10);
+          document.getElementById("opt-out").textContent = v.toFixed(2);
+          document.getElementById("opt-hint").innerHTML =
+            "Higher optimization tends to <strong>lower dynamic instruction count</strong> and increase SIMD/unroll pressure—raising ILP opportunities but sometimes code size and register pressure.";
+        });
+        document.getElementById("opt-level").dispatchEvent(new Event("input"));
+
+        function updOs() {
+          var r = parseInt(document.getElementById("fault-rate").value, 10);
+          var c = parseInt(document.getElementById("fault-cost").value, 10);
+          document.getElementById("fr-out").textContent = String(r);
+          document.getElementById("fc-out").textContent = String(c);
+          var addCpi = (r / 1e6) * c;
+          document.getElementById("os-formula").innerHTML =
+            "ΔCPI ≈ (events / instr) × cost = (" +
+            r +
+            "/10⁶)×" +
+            c +
+            " = <span class=\"hl\">" +
+            addCpi.toFixed(4) +
+            "</span>";
+        }
+        document.getElementById("fault-rate").addEventListener("input", updOs);
+        document.getElementById("fault-cost").addEventListener("input", updOs);
+        updOs();
+
+        var qs = [
+          {
+            q: "Kernel spends too much time in page-table walks on a large working set.",
+            a: "os",
+            layers: ["compiler", "uarch", "os"],
+          },
+          {
+            q: "Loop is scalar but could vectorize if dependencies were proven safe.",
+            a: "compiler",
+            layers: ["compiler", "uarch", "os"],
+          },
+          {
+            q: "Sustained FP throughput limited by issue width and FPU ports.",
+            a: "uarch",
+            layers: ["compiler", "uarch", "os"],
+          },
+          {
+            q: "Too many syscalls per byte copied between user and kernel buffers.",
+            a: "os",
+            layers: ["compiler", "uarch", "os"],
+          },
+        ];
+
+        var host = document.getElementById("quiz-host");
+        var scoreEl = document.getElementById("quiz-score");
+        var correct = 0;
+
+        qs.forEach(function (item, idx) {
+          var wrap = document.createElement("div");
+          wrap.style.marginBottom = "1.25rem";
+          wrap.innerHTML =
+            '<p style="margin:0 0 0.5rem">' +
+            (idx + 1) +
+            ". " +
+            item.q +
+            "</p>";
+          var bg = document.createElement("div");
+          bg.className = "btn-group";
+          item.layers.forEach(function (layer) {
+            var b = document.createElement("button");
+            b.type = "button";
+            b.className = "btn";
+            b.textContent =
+              layer === "compiler"
+                ? "Compiler"
+                : layer === "uarch"
+                ? "Microarchitecture"
+                : "OS / runtime";
+            b.addEventListener("click", function () {
+              var ok = layer === item.a;
+              if (ok) b.classList.add("btn-primary");
+              else b.style.borderColor = "var(--color-error)";
+              scoreEl.textContent = ok
+                ? "Nice — consider secondary effects at other layers too."
+                : "Think where the policy or resource primarily lives.";
+            });
+            bg.appendChild(b);
+          });
+          wrap.appendChild(bg);
+          host.appendChild(wrap);
+        });
+      })();
+    </script>
+  </body>
+</html>

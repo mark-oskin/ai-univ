@@ -1,0 +1,12 @@
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+
+# Logs & caches (future tooling)
+*.log
+.cache/
+dist/
+build/

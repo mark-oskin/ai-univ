@@ -1,0 +1,751 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CSE-090 · Lecture 1 · The abstraction stack</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../../styles/course-lecture.css" />
+    <style>
+      :root {
+        --lecture-accent: #fbbf24;
+      }
+    </style>
+  </head>
+  <body>
+    <a class="lecture-skip" href="#main">Skip to lesson content</a>
+
+    <header class="lecture-header">
+      <div class="lecture-header-inner">
+        <nav class="lecture-breadcrumb" aria-label="Breadcrumb">
+          <a href="../../../curriculum/course-catalog.md">Curriculum</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-090/syllabus.md">CSE-090</a>
+          · Lecture 1
+        </nav>
+        <div class="lecture-title-block">
+          <h1>Lecture 1 — The abstraction stack</h1>
+          <p class="lecture-meta">Computer Organization &amp; Assembly · Online · Interactive</p>
+        </div>
+      </div>
+    </header>
+
+    <main id="main" class="lecture-main">
+      <nav class="lecture-pager" aria-label="Lecture navigation">
+        <span class="muted">CSE-090 · L1 / 10</span>
+        <span class="muted">Start</span>
+        <a href="lecture-02.html">Lecture 2 →</a>
+      </nav>
+
+                                                                                          <section class="lecture-spine" aria-labelledby="lecture-spine-1">
+        <h2 id="lecture-spine-1">Lecture spine</h2>
+        <p class="lecture-spine-source">
+          Mirrors the expanded outline in
+          <a href="../../../curriculum/courses/CSE-090/lectures.md"><code>CSE-090/lectures.md</code></a>
+          (<strong>Lecture 1</strong> — The abstraction stack).
+        </p>
+        <p class="lecture-builds-on">
+          <strong>Builds on:</strong> None (course entry). <em>Assumes:</em> prior exposure to programming; no architecture background required.
+        </p>
+        <h3 class="teachable-lines-heading">Teachable lines (10)</h3>
+        <ol class="teachable-lines">
+          <li>Motivate layered vocabulary: “same program, different laptops” ⇒ need names for where performance differs.</li>
+          <li>Define <strong>ISA</strong> as the correctness contract (instructions, programmer-visible registers, memory model).</li>
+          <li>Contrast <strong>microarchitecture</strong>: implementation choices change speed/power, not ISA meaning for user-level code.</li>
+          <li>State <strong>OS</strong> responsibilities (virtual memory, processes, privileges, interrupts) as policy on top of ISA mechanisms.</li>
+          <li>Separate <strong>ABI</strong> from ISA: calling conventions and object formats so <code>.o</code> files link across TU boundaries.</li>
+          <li>Trace <strong>toolchain</strong>: preprocessor → compiler → assembler → relocatable object → linker → loader / dynamic linker.</li>
+          <li>Explain <strong>stored-program model</strong>: PC advances through instruction bytes; von Neumann vs split I-fetch bandwidth (Harvard flavor).</li>
+          <li>Apply <strong>CPU time = IC × CPI × clock period</strong>; relate <strong>IPC</strong> to CPI and frequency for throughput.</li>
+          <li>Contrast <strong>wall time</strong> vs <strong>CPU time</strong>; contrast optimizing <strong>latency</strong> vs <strong>throughput</strong>.</li>
+          <li>Practice classifying observations by layer; address misconceptions (ISA⇒speed, GHz-only, “compiler picks ISA”).</li>
+        </ol>
+      </section>
+
+      <p class="lead-in">
+        Software stacks on contracts: the <strong>ISA</strong> defines what instructions mean; the
+        <strong>microarchitecture</strong> decides how fast they retire; the <strong>OS</strong> multiplexes
+        hardware with exceptions, virtual memory, and scheduling. This lecture maps those roles and ties them
+        to <strong>CPU time</strong>, compile/link/load, and the stored-program model.
+      </p>
+
+      <div class="grounding-box lecture-segment-map">
+        <h3>How this lecture is structured</h3>
+        <p style="margin: 0">
+          Sub-topics are enumerated first in
+          <a href="../../../curriculum/courses/CSE-090/lectures.md"><code>lectures.md</code> → Lecture 1</a>.
+          Below, <strong>segments A–F</strong> match that blueprint; headings like <strong>A2</strong> mirror the
+          checklist there so you can verify coverage during review.
+        </p>
+      </div>
+
+      <div id="c-warmup" class="lecture-warmup">
+        <h2>Start here — contracts and layers</h2>
+        <div class="grounding-box">
+          <h3>Ground rules</h3>
+          <p style="margin: 0">
+            Prerequisite: introductory C. “Instruction” means one machine-level step from the compiled
+            stream—not one line of source. When we say “memory,” think bytes your program can load/store until
+            Lecture 8 adds translation detail.
+          </p>
+        </div>
+
+        <h3 id="l1-seg-a">Segment A — Contracts: ISA, microarchitecture, OS, ABI</h3>
+
+        <h4 class="segment-subhead" id="l1-a1">A1 — Why layering matters</h4>
+        <p>
+          When the “same” program is faster on laptop A than laptop B, you need to say which <em>dimension</em> changed:
+          different compiler or algorithm (instruction count), different stalls (CPI), different clock, or time
+          spent outside the CPU (OS / I/O). Layers give you nouns for that sentence instead of “the computer.”
+        </p>
+
+        <h4 class="segment-subhead" id="l1-a2">A2 — ISA (instruction set architecture)</h4>
+        <p>
+          The ISA names the instructions, their operands, and the programmer-visible machine state (GPRs,
+          flags, memory model rules). If two chips implement the same ISA at the user level, a correct binary
+          should behave according to the ISA manual—<strong>not</strong> according to “whatever was fastest to
+          build in hardware.”
+        </p>
+
+        <h4 class="segment-subhead" id="l1-a3">A3 — Microarchitecture</h4>
+        <p>
+          Below the ISA, the implementation chooses pipeline depth, cache sizes, branch predictors, execution
+          units, and clocking. Those choices change <strong>CPI</strong> and power; they do not change the
+          meaning of <code>add</code> unless the ISA explicitly exposes timing (rare for user code).
+        </p>
+
+        <h4 class="segment-subhead" id="l1-a4">A4 — Operating system</h4>
+        <p>
+          The kernel schedules processes, maps virtual memory, handles page faults, and services interrupts. It
+          relies on ISA features (privilege levels, trap instructions, control registers) but the <em>policies</em>
+          (which process runs next, which pages stay resident) are OS decisions.
+        </p>
+
+        <h4 class="segment-subhead" id="l1-a5">A5 — ABI (application binary interface)</h4>
+        <p>
+          The ABI is not identical to the ISA: it specifies calling conventions, struct layout rules, and how
+          object files encode symbols so code from different compilers can link. You need ISA + ABI for
+          “portable binary” stories on a single OS family.
+        </p>
+
+        <div class="slow-path">
+          <h4>Quick comparison table</h4>
+          <table style="width: 100%; border-collapse: collapse; font-size: 0.9rem; margin: 0.5rem 0 0">
+            <thead>
+              <tr style="border-bottom: 1px solid var(--color-border)">
+                <th style="text-align: left; padding: 0.35rem 0.5rem">Layer</th>
+                <th style="text-align: left; padding: 0.35rem 0.5rem">Fixes (examples)</th>
+                <th style="text-align: left; padding: 0.35rem 0.5rem">Does not fix</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr style="border-bottom: 1px solid var(--color-border)">
+                <td style="padding: 0.35rem 0.5rem">ISA</td>
+                <td style="padding: 0.35rem 0.5rem">Opcode meanings, register count, pointer width</td>
+                <td style="padding: 0.35rem 0.5rem">Cache size, GHz, predictor tables</td>
+              </tr>
+              <tr style="border-bottom: 1px solid var(--color-border)">
+                <td style="padding: 0.35rem 0.5rem">μarch</td>
+                <td style="padding: 0.35rem 0.5rem">CPI, timing of ops, power</td>
+                <td style="padding: 0.35rem 0.5rem">User-visible instruction semantics</td>
+              </tr>
+              <tr>
+                <td style="padding: 0.35rem 0.5rem">OS</td>
+                <td style="padding: 0.35rem 0.5rem">Scheduling, paging policy, file-backed pages</td>
+                <td style="padding: 0.35rem 0.5rem">Raw opcode encodings</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 200" role="img" aria-labelledby="o1-stack-title">
+            <title id="o1-stack-title">Layers from application down to silicon</title>
+            <defs>
+              <marker id="o1-arr" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <polygon points="0 0, 8 4, 0 8" fill="var(--lecture-accent)" />
+              </marker>
+            </defs>
+            <rect x="48" y="24" width="340" height="40" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="48" y="72" width="340" height="40" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="48" y="120" width="340" height="40" rx="8" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <line x1="398" y1="140" x2="398" y2="172" stroke="var(--color-border)" stroke-width="1.5" marker-end="url(#o1-arr)" />
+            <rect x="408" y="172" width="184" height="24" rx="6" fill="var(--color-surface)" stroke="var(--color-border)" stroke-width="1.2" />
+            <g class="diagram-labels">
+              <text x="218" y="48" text-anchor="middle" fill="var(--color-text)" font-size="13">Application (C, libs)</text>
+              <text x="218" y="96" text-anchor="middle" fill="var(--color-text)" font-size="13">Operating system</text>
+              <text x="218" y="144" text-anchor="middle" fill="var(--color-text)" font-size="13">ISA-level machine code</text>
+              <text x="500" y="188" text-anchor="middle" fill="var(--color-text-muted)" font-size="11">CPU silicon</text>
+              <text x="218" y="184" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">μarch implements ISA below this line</text>
+            </g>
+          </svg>
+          <figcaption>
+            Labels sit in reserved vertical bands so nothing hides behind rounded rectangles. μarch + circuits
+            realize the ISA; the OS sits above raw memory bytes but below your source code.
+          </figcaption>
+        </figure>
+
+        <div class="glossary" aria-label="Lecture 1 glossary">
+          <h3>Mini-glossary</h3>
+          <dl>
+            <dt>ISA</dt>
+            <dd>Instruction set + programmer-visible state—in RISC-V: integer <code>x0</code>–<code>x31</code>, PC, and memory conventions (no condition-code register for basic integer ops).</dd>
+            <dt>Microarchitecture</dt>
+            <dd>Implementation: pipelines, caches, execution units—not fixed when ISAs match.</dd>
+            <dt>ABI</dt>
+            <dd>Calling conventions + object formats so compilers agree across translation units.</dd>
+            <dt>Privilege levels</dt>
+            <dd>ISA-defined rings/modes—user vs kernel—to isolate processes.</dd>
+          </dl>
+        </div>
+
+        <div class="checkpoint" role="region" aria-label="Checkpoint ISA">
+          <h3>Checkpoint — same ISA, different chips</h3>
+          <p>Two cores implement the same user-mode ISA. Which pair can legitimately differ?</p>
+          <div class="btn-group">
+            <button class="btn" type="button" data-check="o1a" data-choice="wrong">Whether <code>jal</code> writes the return address into <code>ra</code> by definition</button>
+            <button class="btn btn-primary" type="button" data-check="o1a" data-choice="right">L2 cache capacity and branch predictor design</button>
+            <button class="btn" type="button" data-check="o1a" data-choice="wrong">The size of a pointer in user code</button>
+          </div>
+          <p class="feedback info visible" id="fb-o1a" style="margin-top: 0.75rem">Choose an option.</p>
+        </div>
+
+        <div class="checkpoint" role="region" aria-label="Checkpoint CPU time">
+          <h3>Checkpoint — CPU time identity</h3>
+          <p>For a fixed program version on one machine:</p>
+          <div class="btn-group">
+            <button class="btn btn-primary" type="button" data-check="o1b" data-choice="right">CPU time ∝ instruction count × CPI × clock period</button>
+            <button class="btn" type="button" data-check="o1b" data-choice="wrong">CPU time ∝ instruction count ÷ CPI only</button>
+            <button class="btn" type="button" data-check="o1b" data-choice="wrong">CPU time depends only on GHz advertised on the box</button>
+          </div>
+          <p class="feedback info visible" id="fb-o1b" style="margin-top: 0.75rem">Choose an option.</p>
+        </div>
+
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 108" role="img" aria-labelledby="o1-time-title">
+            <title id="o1-time-title">CPU time factors</title>
+            <rect x="24" y="28" width="124" height="44" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="164" y="28" width="124" height="44" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="304" y="28" width="124" height="44" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <g class="diagram-labels">
+              <text x="86" y="54" text-anchor="middle" fill="var(--color-text)" font-size="12">IC</text>
+              <text x="226" y="54" text-anchor="middle" fill="var(--color-text)" font-size="12">CPI</text>
+              <text x="366" y="54" text-anchor="middle" fill="var(--color-text)" font-size="12">T_cycle</text>
+              <text x="148" y="54" fill="var(--lecture-accent)" font-size="14">×</text>
+              <text x="288" y="54" fill="var(--lecture-accent)" font-size="14">×</text>
+              <text x="448" y="52" fill="var(--lecture-accent)" font-size="14">= CPU time</text>
+              <text x="280" y="88" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">Wall time adds I/O waits, OS scheduling jitters, DVFS …</text>
+            </g>
+          </svg>
+          <figcaption>
+            IC: compiler + algorithm. CPI: stalls, misses, mispredicts. T<sub>cycle</sub>: process, voltage,
+            thermal limits.
+          </figcaption>
+        </figure>
+
+        <div class="interactive-card" role="region" aria-labelledby="o1-cpu-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="o1-cpu-title">CPU time explorer</h3>
+            <span class="interactive-badge">Sliders</span>
+          </div>
+          <div class="slider-row">
+            <label for="o1-ic">Instruction count (×10⁶) <span class="value-pill" id="o1-ic-out">100</span></label>
+            <input type="range" id="o1-ic" min="10" max="500" step="10" value="100" />
+          </div>
+          <div class="slider-row">
+            <label for="o1-cpi">CPI <span class="value-pill" id="o1-cpi-out">1.20</span></label>
+            <input type="range" id="o1-cpi" min="50" max="400" step="5" value="120" />
+          </div>
+          <div class="slider-row">
+            <label for="o1-t">Clock period (ns) <span class="value-pill" id="o1-t-out">0.35</span></label>
+            <input type="range" id="o1-t" min="20" max="100" step="1" value="35" />
+          </div>
+          <p class="interactive-hint" id="o1-cpu-hint" aria-live="polite"></p>
+        </div>
+      </div>
+
+      <aside class="lecture-outline" aria-labelledby="outline-heading">
+        <h2 id="outline-heading">In this lecture (see <code>lectures.md</code> Lecture 1)</h2>
+        <ol>
+          <li>
+            <a href="#c-warmup"><span class="outline-seg">A–D</span> Start here — contracts, glossary, CPU time</a>
+            <ul>
+              <li><a href="#l1-seg-a">Segment A — A1–A5</a> (ISA, μarch, OS, ABI)</li>
+              <li><a href="#o1-time-title">CPU time identity</a> &amp; sliders (segments D1–D3)</li>
+            </ul>
+          </li>
+          <li>
+            <a href="#c-toolchain"><span class="outline-seg">B</span> Toolchain</a>
+            <ul>
+              <li>B1 preprocessor/compiler · B2 assembly &amp; objects · B3 linker · B4 loader &amp; OS</li>
+            </ul>
+          </li>
+          <li>
+            <a href="#c-model"><span class="outline-seg">C</span> Stored-program model</a>
+            <ul>
+              <li>C1 von Neumann · C2 Harvard μarch · C3 self-mod / caches</li>
+            </ul>
+          </li>
+          <li>
+            <a href="#c-metrics"><span class="outline-seg">D</span> Throughput, latency, IPC</a>
+          </li>
+          <li>
+            <a href="#c-classify"><span class="outline-seg">E</span> Layer classifier</a>
+          </li>
+          <li><a href="#l1-worked">Worked RV example</a> (PC / registers)</li>
+          <li><a href="#c-myths"><span class="outline-seg">F</span> Misconceptions</a></li>
+          <li><a href="#c-recap">Recap</a></li>
+        </ol>
+      </aside>
+
+      <section id="c-toolchain" class="concept-section">
+        <h2 id="l1-seg-b">2. Segment B — From source to executing process</h2>
+        <p>
+          This segment walks the same pipeline called out as B1–B4 in <code>lectures.md</code>: what happens
+          before the CPU’s fetch loop ever sees your program bytes.
+        </p>
+
+        <h4 class="segment-subhead" id="l1-b1">B1 — Preprocessor and compiler</h4>
+        <p>
+          The C preprocessor stitches headers and macros; the compiler then lowers your translation units to
+          assembly or machine code, applying optimizations that may delete “useless” work—why timing tiny loops
+          requires care (Lecture 10). Different <code>-O</code> levels change instruction count and schedule.
+        </p>
+
+        <h4 class="segment-subhead" id="l1-b2">B2 — Assembler and object files</h4>
+        <p>
+          The assembler turns human-readable mnemonics into encoded instructions plus metadata: relocation
+          entries (“fill in this 32-bit address later”), symbol tables, and debug line-number mappings. Each
+          <code>.o</code> file is incomplete—it references external symbols defined in other objects or
+          libraries.
+        </p>
+
+        <h4 class="segment-subhead" id="l1-b3">B3 — Linker</h4>
+        <p>
+          The linker merges objects, resolves symbols to concrete addresses, chooses which archive members to
+          pull in, and emits the final executable or shared library. “Undefined reference” means the symbol
+          never got a definition in the linked program image; “duplicate symbol” often means two definitions
+          violated the one-definition rule.
+        </p>
+
+        <h4 class="segment-subhead" id="l1-b4">B4 — Loader and OS</h4>
+        <p>
+          When you exec a file, the OS maps segments into the virtual address space (demand paging may fault
+          pages in lazily), applies relocations for position-independent executables, and may invoke the
+          <strong>dynamic linker</strong> to bind shared libraries at start-up or on first call. Only then does
+          the CPU begin fetching at the entry address.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 118" role="img" aria-labelledby="o1-tool-title">
+            <title id="o1-tool-title">Toolchain stages</title>
+            <defs>
+              <marker id="o1-mk" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <polygon points="0 0, 8 4, 0 8" fill="var(--lecture-accent)" />
+              </marker>
+            </defs>
+            <rect x="16" y="36" width="92" height="44" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <line x1="110" y1="58" x2="126" y2="58" stroke="var(--lecture-accent)" stroke-width="2" marker-end="url(#o1-mk)" />
+            <rect x="130" y="36" width="92" height="44" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <line x1="224" y1="58" x2="240" y2="58" stroke="var(--lecture-accent)" stroke-width="2" marker-end="url(#o1-mk)" />
+            <rect x="244" y="36" width="92" height="44" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <line x1="338" y1="58" x2="354" y2="58" stroke="var(--lecture-accent)" stroke-width="2" marker-end="url(#o1-mk)" />
+            <rect x="358" y="36" width="92" height="44" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <line x1="452" y1="58" x2="468" y2="58" stroke="var(--lecture-accent)" stroke-width="2" marker-end="url(#o1-mk)" />
+            <rect x="472" y="36" width="92" height="44" rx="8" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <line x1="566" y1="58" x2="582" y2="58" stroke="var(--lecture-accent)" stroke-width="2" marker-end="url(#o1-mk)" />
+            <rect x="586" y="36" width="118" height="44" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <g class="diagram-labels">
+              <text x="62" y="62" text-anchor="middle" fill="var(--color-text)" font-size="11">Source</text>
+              <text x="176" y="62" text-anchor="middle" fill="var(--color-text)" font-size="11">Compile</text>
+              <text x="290" y="62" text-anchor="middle" fill="var(--color-text)" font-size="11">Asm</text>
+              <text x="404" y="62" text-anchor="middle" fill="var(--color-text)" font-size="11">Link</text>
+              <text x="518" y="62" text-anchor="middle" fill="var(--color-text)" font-size="11">Exe</text>
+              <text x="645" y="62" text-anchor="middle" fill="var(--color-text)" font-size="11">Load+run</text>
+              <text x="360" y="22" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">relocatable objects combine at link time</text>
+              <text x="360" y="100" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">loader uses OS services (mmap, ELF segments)</text>
+            </g>
+          </svg>
+          <figcaption>
+            Assembly may be emitted as an intermediate step; static vs dynamic linking changes what the loader
+            resolves at start-up.
+          </figcaption>
+        </figure>
+        <div class="checkpoint" role="region" aria-label="Checkpoint linker">
+          <h3>Checkpoint — link errors</h3>
+          <p>A “undefined reference to <code>foo</code>” during the link step usually means:</p>
+          <div class="btn-group">
+            <button class="btn" type="button" data-check="o1c" data-choice="wrong">The CPU lacks a multiply instruction</button>
+            <button class="btn btn-primary" type="button" data-check="o1c" data-choice="right">No definition of <code>foo</code> was linked into the executable</button>
+            <button class="btn" type="button" data-check="o1c" data-choice="wrong">Virtual memory translation failed</button>
+          </div>
+          <p class="feedback info visible" id="fb-o1c" style="margin-top: 0.75rem">Choose an option.</p>
+        </div>
+      </section>
+
+      <section id="c-model" class="concept-section">
+        <h2 id="l1-seg-c">3. Segment C — Stored-program (von Neumann) model</h2>
+
+        <h4 class="segment-subhead" id="l1-c1">C1 — Unified address space</h4>
+        <p>
+          In the classical von Neumann story, instruction bytes and data bytes live in the same addressable
+          memory array. The PC advances along instruction encodings unless a branch or jump writes a new fetch
+          address; ordinary loads/stores read program data from the same memory that holds code—only the
+          interpretation differs (instruction decode vs operand access).
+        </p>
+
+        <h4 class="segment-subhead" id="l1-c2">C2 — Harvard-style implementations</h4>
+        <p>
+          Many high-performance CPUs physically split instruction fetch ports from data memory ports for
+          bandwidth—this is a <strong>microarchitectural</strong> Harvard flavor even when the ISA presents a
+          unified programming model. Your assembly still uses one virtual address space; the split is below
+          that contract.
+        </p>
+
+        <h4 class="segment-subhead" id="l1-c3">C3 — Self-modifying code and caches</h4>
+        <p>
+          If software writes to memory that is also fetched as code, I-cache and D-cache views can diverge;
+          architectures define how (or if) such stores become visible to instruction fetch. You rarely write
+          self-modifying code, but JITs and dynamic instrumentation care—coherence rules connect back here.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 148" role="img" aria-labelledby="o1-vn-title">
+            <title id="o1-vn-title">CPU and unified memory</title>
+            <rect x="196" y="28" width="168" height="72" rx="10" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="2" />
+            <rect x="40" y="40" width="120" height="48" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="400" y="40" width="120" height="48" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <line x1="162" y1="64" x2="194" y2="64" stroke="var(--lecture-accent)" stroke-width="2" />
+            <line x1="366" y1="64" x2="398" y2="64" stroke="var(--lecture-accent)" stroke-width="2" />
+            <g class="diagram-labels">
+              <text x="280" y="58" text-anchor="middle" fill="var(--color-text)" font-size="13">CPU</text>
+              <text x="280" y="76" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">fetch / decode / exec</text>
+              <text x="100" y="68" text-anchor="middle" fill="var(--color-text)" font-size="11">Instr. bytes</text>
+              <text x="460" y="68" text-anchor="middle" fill="var(--color-text)" font-size="11">Data</text>
+              <text x="280" y="124" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">Same memory array holds both—distinction is how PC vs loads interpret addresses.</text>
+            </g>
+          </svg>
+          <figcaption>
+            Self-modifying code is rare today but illustrates why I-cache and D-cache coherence matters on
+            some systems.
+          </figcaption>
+        </figure>
+        <div class="checkpoint" role="region" aria-label="Checkpoint PC">
+          <h3>Checkpoint — program counter</h3>
+          <p>The PC (instruction pointer) primarily tracks:</p>
+          <div class="btn-group">
+            <button class="btn btn-primary" type="button" data-check="o1d" data-choice="right">Address of the next instruction to fetch (ISA-defined detail)</button>
+            <button class="btn" type="button" data-check="o1d" data-choice="wrong">The stack pointer register</button>
+            <button class="btn" type="button" data-check="o1d" data-choice="wrong">The root page table physical address always</button>
+          </div>
+          <p class="feedback info visible" id="fb-o1d" style="margin-top: 0.75rem">Choose an option.</p>
+        </div>
+      </section>
+
+      <section id="c-metrics" class="concept-section">
+        <h2 id="l1-seg-d">4. Segment D — Throughput, latency, IPC</h2>
+
+        <h4 class="segment-subhead">D1–D2 — CPI, IPC, and frequency</h4>
+        <p>
+          <strong>IPC</strong> (instructions per cycle) is the reciprocal of CPI when counting <em>retired</em>
+          instructions on a window. Raising clock frequency scales how many cycles occur per second; raising IPC
+          scales how much useful work occurs per cycle. They multiply into instruction throughput, but a single
+          long dependency chain may still take many cycles end-to-end—latency is not the same metric.
+        </p>
+
+        <h4 class="segment-subhead">D3 — Wall time vs CPU time</h4>
+        <p>
+          CPU time (the IC×CPI×T model) can stay flat while wall-clock time explodes if your process blocks on
+          disk, waits in the run queue, or loses cycles to thermal throttling. Always say which clock you mean.
+        </p>
+
+        <h4 class="segment-subhead">D4 — Throughput vs latency focus</h4>
+        <p>
+          Optimizing the critical path of one chain reduces <em>latency</em> for that computation; packing
+          independent work into the pipeline improves <em>throughput</em>. Kernel code and UI loops often care
+          about latency; batch servers often care about throughput—same formulas, different emphasis.
+        </p>
+        <figure class="concept-diagram">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 132" role="img" aria-labelledby="o1-tl-title">
+            <title id="o1-tl-title">Latency vs throughput emphasis</title>
+            <rect x="40" y="44" width="200" height="52" rx="8" fill="var(--color-surface-raised)" stroke="var(--lecture-accent)" stroke-width="1.5" />
+            <rect x="380" y="36" width="56" height="28" rx="5" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="444" y="36" width="56" height="28" rx="5" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="508" y="36" width="56" height="28" rx="5" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="412" y="76" width="56" height="28" rx="5" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="476" y="76" width="56" height="28" rx="5" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <rect x="540" y="76" width="56" height="28" rx="5" fill="var(--color-accent-soft)" stroke="var(--lecture-accent)" stroke-width="1.2" />
+            <g class="diagram-labels">
+              <text x="140" y="76" text-anchor="middle" fill="var(--color-text)" font-size="12">One chain</text>
+              <text x="140" y="104" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">optimize critical-path latency</text>
+              <text x="478" y="28" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">overlap independent ops</text>
+              <text x="478" y="118" text-anchor="middle" fill="var(--color-text-muted)" font-size="10">steady-state throughput / IPC story</text>
+            </g>
+          </svg>
+          <figcaption>
+            Left: long-latency dependency. Right: multiple independent ops in flight (conceptual)—real cores add
+            reservation stations and rename (later courses).
+          </figcaption>
+        </figure>
+        <div class="interactive-card" role="region" aria-labelledby="o1-ipc-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="o1-ipc-title">IPC from CPI</h3>
+            <span class="interactive-badge">Slider</span>
+          </div>
+          <div class="slider-row">
+            <label for="o1-cpi2">Average CPI <span class="value-pill" id="o1-cpi2-out">1.00</span></label>
+            <input type="range" id="o1-cpi2" min="50" max="400" step="5" value="100" />
+          </div>
+          <p class="formula-live" id="o1-ipc-out" aria-live="polite"></p>
+        </div>
+        <div class="checkpoint" role="region" aria-label="Checkpoint throughput">
+          <h3>Checkpoint — throughput (IPC)</h3>
+          <p>
+            Instruction throughput (informally “MIPS” as millions of instructions per second) scales with:
+          </p>
+          <div class="btn-group">
+            <button class="btn" type="button" data-check="o1e" data-choice="wrong">Only static instruction count in the binary file</button>
+            <button class="btn btn-primary" type="button" data-check="o1e" data-choice="right">Clock rate × IPC on the dynamic instruction stream</button>
+            <button class="btn" type="button" data-check="o1e" data-choice="wrong">DRAM capacity alone</button>
+          </div>
+          <p class="feedback info visible" id="fb-o1e" style="margin-top: 0.75rem">Choose an option.</p>
+        </div>
+      </section>
+
+      <section id="c-classify" class="concept-section">
+        <h2 id="l1-seg-e">5. Segment E — Classify statements (ISA vs μarch vs OS)</h2>
+        <p>
+          Segment E (see E1–E2 in <code>lectures.md</code>) practices attaching observations to layers. Pick
+          the best primary owner; the feedback discusses edge cases where two layers touch the same mechanism.
+        </p>
+        <div class="interactive-card" role="region" aria-labelledby="o1-cl-title">
+          <div class="interactive-card-header">
+            <h3 class="interactive-card-title" id="o1-cl-title">Layer classifier</h3>
+            <span class="interactive-badge">Self-check</span>
+          </div>
+          <p style="margin-top: 0; font-size: 0.95rem" id="o1-cl-prompt">
+            “L1 data cache is 32 KiB per core.” Which layer?
+          </p>
+          <div class="btn-group" style="flex-wrap: wrap">
+            <button type="button" class="btn" data-clayer="isa">ISA contract</button>
+            <button type="button" class="btn btn-primary" data-clayer="uarch">Microarchitecture</button>
+            <button type="button" class="btn" data-clayer="os">Operating system</button>
+          </div>
+          <p class="interactive-hint" id="o1-cl-feedback" aria-live="polite" style="border-top: none; padding-top: 0.5rem"></p>
+          <div class="btn-group" style="margin-top: 0.75rem">
+            <button type="button" class="btn" id="o1-cl-next">Next statement</button>
+            <span class="value-pill" id="o1-cl-score">0 / 0</span>
+          </div>
+        </div>
+      </section>
+
+      <section id="l1-worked" class="concept-section" aria-labelledby="l1-worked-h">
+        <h2 id="l1-worked-h">6. Worked example — two RV64 instructions, concrete register moves</h2>
+        <p>
+          The ISA contract is about <em>effects</em>: which registers change, what memory touched. Below is a tiny
+          fragment (not a full program) showing how <strong>PC</strong> advances and how results flow through named
+          registers—exactly what debuggers and simulators expose.
+        </p>
+        <pre class="asm-listing"><span class="cmt"># PC → instruction word fetched from I-mem; effects on retire</span>
+addi a0, zero, 7      <span class="cmt"># a0 ← 0 + 7  (x0 is hard-wired zero)</span>
+add  a1, a0, a0       <span class="cmt"># a1 ← a0 + a0</span></pre>
+        <table class="exec-trace">
+          <thead>
+            <tr>
+              <th scope="col">Step</th>
+              <th scope="col">At PC (illustrative)</th>
+              <th scope="col">Instruction</th>
+              <th scope="col">Visible effect</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>1</td>
+              <td><code>0x1000</code></td>
+              <td><code>addi a0, zero, 7</code></td>
+              <td><code>a0 ← 7</code>; next PC would be <code>0x1004</code> (RV64 fixed 32-bit encodings).</td>
+            </tr>
+            <tr>
+              <td>2</td>
+              <td><code>0x1004</code></td>
+              <td><code>add a1, a0, a0</code></td>
+              <td><code>a1 ← 14</code>; demonstrates register-only arithmetic—no memory until you add loads/stores.</td>
+            </tr>
+          </tbody>
+        </table>
+        <p style="font-size: 0.9rem; color: var(--color-text-muted)">
+          Microarchitecture decides <em>how many cycles</em> each step costs; the ISA tells you the programmer-visible
+          outcome once the instruction completes.
+        </p>
+      </section>
+
+      <section id="c-myths" class="concept-section" aria-labelledby="h-m1">
+        <h2 id="h-m1">7. Common misconceptions</h2>
+        <div class="misconception-box" style="margin-top: 0">
+          <h3>“Same ISA ⇒ same benchmark score.”</h3>
+          <p>Memory hierarchy and μarch dominate real codes; ISA match is necessary for correctness, not speed parity.</p>
+        </div>
+        <div class="misconception-box">
+          <h3>“Higher GHz always wins.”</h3>
+          <p>CPI and memory stalls can erase frequency gains—especially data-heavy kernels.</p>
+        </div>
+        <div class="misconception-box">
+          <h3>“The compiler chooses the ISA.”</h3>
+          <p>The ISA is fixed by the target switch (e.g. <code>-march=rv64gc</code>); the compiler selects encodings and scheduling within that contract.</p>
+        </div>
+      </section>
+
+      <section id="c-recap" class="lecture-recap" aria-labelledby="h-r1">
+        <h2 id="h-r1">8. Recap</h2>
+        <ul>
+          <li>Partition responsibilities: <strong>ISA</strong>, <strong>μarch</strong>, <strong>OS</strong>, toolchain.</li>
+          <li>Use <strong>CPU time = IC × CPI × T<sub>cycle</sub></strong> and relate <strong>IPC = 1/CPI</strong> (per cycle averages).</li>
+          <li>Stored-program model: PC walks instruction bytes in memory unless control flow redirects.</li>
+          <li>Throughput vs latency stories differ—know which you are optimizing.</li>
+        </ul>
+        <p style="margin: 1rem 0 0; font-size: 0.9rem; color: var(--color-text-muted)">
+          Next: <a href="lecture-02.html">Lecture 2</a> — integers, two’s complement, floating-point layout.
+        </p>
+      </section>
+
+      <nav class="lecture-pager" aria-label="Lecture navigation bottom">
+        <span class="muted">Lecture 1</span>
+        <a href="lecture-02.html">Lecture 2 →</a>
+      </nav>
+
+      <footer class="lecture-footer">
+        <p>
+          <a href="../../../curriculum/courses/CSE-090/syllabus.md">CSE-090 syllabus</a>
+          ·
+          <a href="../../../curriculum/courses/CSE-090/lectures.md">lecture list</a>
+          ·
+          <a href="index.html">All web lectures</a>
+        </p>
+      </footer>
+    </main>
+
+    <script>
+      (function () {
+        function wireCheckpoint(id, ok, bad) {
+          var fb = document.getElementById("fb-" + id);
+          if (!fb) return;
+          document.querySelectorAll('[data-check="' + id + '"]').forEach(function (b) {
+            b.addEventListener("click", function () {
+              var good = b.getAttribute("data-choice") === "right";
+              fb.className = "feedback " + (good ? "success" : "info") + " visible";
+              fb.textContent = good ? ok : bad;
+            });
+          });
+        }
+        wireCheckpoint("o1a", "Yes—cache geometry and predictors are μarch.", "ISA fixes semantics; capacity and predictors are implementation choices.");
+        wireCheckpoint("o1b", "Correct.", "Multiply IC, CPI, and clock period (watch units).");
+        wireCheckpoint("o1c", "Right—linking stitches definitions to references.", "Link errors are about missing symbols or incompatible ABI objects.");
+        wireCheckpoint("o1d", "Yes—PC’s role is next-instruction addressing (details vary by ISA stage visibility).", "PC tracks instruction addresses, not SP or page tables directly.");
+        wireCheckpoint("o1e", "Correct—dynamic stream × IPC × frequency scales instruction throughput.", "Static file size ignores loops and μarch.");
+
+        var icEl = document.getElementById("o1-ic");
+        var cpiEl = document.getElementById("o1-cpi");
+        var tEl = document.getElementById("o1-t");
+        var hint = document.getElementById("o1-cpu-hint");
+        function updCpu() {
+          var ic = parseFloat(icEl.value);
+          var cpi = parseFloat(cpiEl.value) / 100;
+          var tns = parseFloat(tEl.value) / 100;
+          document.getElementById("o1-ic-out").textContent = String(ic);
+          document.getElementById("o1-cpi-out").textContent = cpi.toFixed(2);
+          document.getElementById("o1-t-out").textContent = tns.toFixed(2);
+          var ms = ic * 1e6 * cpi * (tns * 1e-9) * 1000;
+          hint.textContent =
+            "CPU time ≈ " + ic + "×10⁶ × " + cpi.toFixed(2) + " CPI × " + tns.toFixed(2) + " ns ≈ " + ms.toFixed(2) + " ms (model).";
+        }
+        ["input", "change"].forEach(function (ev) {
+          icEl.addEventListener(ev, updCpu);
+          cpiEl.addEventListener(ev, updCpu);
+          tEl.addEventListener(ev, updCpu);
+        });
+        updCpu();
+
+        var cpi2 = document.getElementById("o1-cpi2");
+        var ipcOut = document.getElementById("o1-ipc-out");
+        function updIpc() {
+          var c = parseFloat(cpi2.value) / 100;
+          document.getElementById("o1-cpi2-out").textContent = c.toFixed(2);
+          ipcOut.textContent = "IPC ≈ 1 / CPI = 1 / " + c.toFixed(2) + " ≈ " + (1 / c).toFixed(3) + " instr/cycle (scalar idealization).";
+        }
+        ["input", "change"].forEach(function (ev) {
+          cpi2.addEventListener(ev, updIpc);
+        });
+        updIpc();
+
+        var statements = [
+          {
+            t: "L1-D cache capacity per core is 48 KiB on this laptop.",
+            layer: "uarch",
+            ok: "Cache size is implementation-specific.",
+            bad: "Caches are not fixed by the ISA contract—compare two CPUs with same ISA."
+          },
+          {
+            t: "The syscall instruction traps to kernel mode when executed in user mode.",
+            layer: "isa",
+            ok: "The ISA defines privileged transitions; OS installs handlers.",
+            bad: "Privilege rules and opcode behavior are ISA + OS policy (pick ISA for the instruction semantics)."
+          },
+          {
+            t: "The OS scheduler decides which ready process runs next on a core.",
+            layer: "os",
+            ok: "Scheduling policy is kernel logic.",
+            bad: "Scheduling is OS responsibility, not ISA or pipeline depth."
+          },
+          {
+            t: "Branch predictor tables determine which direction is guessed first.",
+            layer: "uarch",
+            ok: "Predictors are μarch structures—opaque to portable programs.",
+            bad: "Prediction is μarch for performance; not ISA-visible state."
+          },
+          {
+            t: "ELF executable format maps segments into memory.",
+            layer: "os",
+            ok: "Loader/OS interprets ELF with kernel help.",
+            bad: "Object/executable formats are OS + toolchain conventions atop the ISA."
+          }
+        ];
+        var si = 0;
+        var correct = 0;
+        var total = 0;
+        var promptEl = document.getElementById("o1-cl-prompt");
+        var fbEl = document.getElementById("o1-cl-feedback");
+        var scoreEl = document.getElementById("o1-cl-score");
+
+        function showStatement() {
+          promptEl.textContent = statements[si].t;
+          fbEl.textContent = "";
+        }
+        document.querySelectorAll("[data-clayer]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var pick = btn.getAttribute("data-clayer");
+            var s = statements[si];
+            var want = s.layer;
+            total++;
+            if (pick === want) {
+              correct++;
+              fbEl.style.color = "var(--color-success)";
+              fbEl.textContent = s.ok;
+            } else {
+              fbEl.style.color = "var(--color-warning)";
+              fbEl.textContent = s.bad;
+            }
+            scoreEl.textContent = correct + " / " + total;
+          });
+        });
+        document.getElementById("o1-cl-next").addEventListener("click", function () {
+          si = (si + 1) % statements.length;
+          showStatement();
+        });
+        showStatement();
+      })();
+    </script>
+  </body>
+</html>
